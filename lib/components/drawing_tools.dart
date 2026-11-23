@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../controllers/chart_drawings_controller.dart';
@@ -5,7 +7,9 @@ import '../controllers/chart_drawings_controller.dart';
 enum _DrawingCategory {
   trend('TREND TOOLS'),
   gannFibonacci('GANN AND FIBONACCI'),
-  shapes('GEOMETRIC SHAPES');
+  patterns('PATTERNS'),
+  shapes('GEOMETRIC SHAPES'),
+  annotations('ANNOTATION TOOLS');
 
   const _DrawingCategory(this.label);
   final String label;
@@ -16,7 +20,9 @@ enum _DrawingFilter {
   all('Tools'),
   trend('Trend tools', _DrawingCategory.trend),
   gannFibonacci('Gann and...', _DrawingCategory.gannFibonacci),
-  shapes('Shapes', _DrawingCategory.shapes);
+  patterns('Patterns', _DrawingCategory.patterns),
+  shapes('Shapes', _DrawingCategory.shapes),
+  annotations('Annotations', _DrawingCategory.annotations);
 
   const _DrawingFilter(this.label, [this.category]);
   final String label;
@@ -31,18 +37,29 @@ enum _DrawingFilter {
 }
 
 extension _ChartDrawingToolUi on ChartDrawingTool {
+  /// Nama lengkap ala TradingView (tooltip & pencarian).
   String get _title => switch (this) {
     ChartDrawingTool.trendline => 'Trendline',
     ChartDrawingTool.horizontalLine => 'Horizontal line',
     ChartDrawingTool.fibonacci => 'Fib retracement',
     ChartDrawingTool.rectangle => 'Rectangle',
+    ChartDrawingTool.path => 'Path',
+    ChartDrawingTool.elliottImpulse => 'Elliott Impulse Wave',
+    ChartDrawingTool.elliottCorrection => 'Elliott Correction Wave',
+    ChartDrawingTool.elliottTriangle => 'Elliott Triangle Wave',
+    ChartDrawingTool.text => 'Text',
   };
 
   _DrawingCategory get _category => switch (this) {
     ChartDrawingTool.trendline ||
     ChartDrawingTool.horizontalLine => _DrawingCategory.trend,
     ChartDrawingTool.fibonacci => _DrawingCategory.gannFibonacci,
-    ChartDrawingTool.rectangle => _DrawingCategory.shapes,
+    ChartDrawingTool.elliottImpulse ||
+    ChartDrawingTool.elliottCorrection ||
+    ChartDrawingTool.elliottTriangle => _DrawingCategory.patterns,
+    ChartDrawingTool.rectangle ||
+    ChartDrawingTool.path => _DrawingCategory.shapes,
+    ChartDrawingTool.text => _DrawingCategory.annotations,
   };
 
   Widget _icon(Color color) => switch (this) {
@@ -50,6 +67,23 @@ extension _ChartDrawingToolUi on ChartDrawingTool {
     ChartDrawingTool.horizontalLine => _HLineVectorIcon(color: color),
     ChartDrawingTool.fibonacci => _FibVectorIcon(color: color),
     ChartDrawingTool.rectangle => _RectVectorIcon(color: color),
+    ChartDrawingTool.path => _WaveVectorIcon(
+      color: color,
+      shape: _WaveIconShape.path,
+    ),
+    ChartDrawingTool.elliottImpulse => _WaveVectorIcon(
+      color: color,
+      shape: _WaveIconShape.elliottImpulse,
+    ),
+    ChartDrawingTool.elliottCorrection => _WaveVectorIcon(
+      color: color,
+      shape: _WaveIconShape.elliottCorrection,
+    ),
+    ChartDrawingTool.elliottTriangle => _WaveVectorIcon(
+      color: color,
+      shape: _WaveIconShape.elliottTriangle,
+    ),
+    ChartDrawingTool.text => _TextVectorIcon(color: color),
   };
 }
 
@@ -81,7 +115,12 @@ class _DrawingToolsSheetState extends State<DrawingToolsSheet> {
     ChartDrawingTool.trendline,
     ChartDrawingTool.horizontalLine,
     ChartDrawingTool.fibonacci,
+    ChartDrawingTool.elliottImpulse,
+    ChartDrawingTool.elliottCorrection,
+    ChartDrawingTool.elliottTriangle,
     ChartDrawingTool.rectangle,
+    ChartDrawingTool.path,
+    ChartDrawingTool.text,
   ];
   static const Color _starColor = Color(0xFFF7A600); // TradingView Amber Star
   static const Color _selectedColor = Color(0xFF2962FF);
@@ -625,7 +664,7 @@ class _DrawingToolsSheetState extends State<DrawingToolsSheet> {
         borderRadius: BorderRadius.circular(12),
         child: Container(
           width: 104,
-          height: 76,
+          height: 86,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
           decoration: BoxDecoration(
             color: cardBg,
@@ -662,10 +701,12 @@ class _DrawingToolsSheetState extends State<DrawingToolsSheet> {
               Text(
                 tool._title,
                 textAlign: TextAlign.center,
-                maxLines: 1,
+                // Nama panjang (mis. "Elliott Correction Wave") turun ke baris kedua, seperti TradingView.
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 10.5,
+                  height: 1.15,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                   color: isSelected ? _selectedColor : textColor,
                 ),
@@ -1195,4 +1236,194 @@ class _RectPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RectPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+class _TextVectorIcon extends StatelessWidget {
+  final Color color;
+  const _TextVectorIcon({this.color = Colors.white});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size(24, 24),
+      painter: _TextToolPainter(color),
+    );
+  }
+}
+
+/// Huruf "T" ala ikon Text TradingView: palang atas berkait, batang, dan kaki.
+class _TextToolPainter extends CustomPainter {
+  final Color color;
+  _TextToolPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(
+      Path()
+        ..moveTo(5, 7.5)
+        ..lineTo(5, 5)
+        ..lineTo(19, 5)
+        ..lineTo(19, 7.5),
+      paint,
+    );
+    canvas.drawLine(const Offset(12, 5), const Offset(12, 19), paint);
+    canvas.drawLine(const Offset(9.5, 19), const Offset(14.5, 19), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TextToolPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Bentuk ikon Path & Elliott Wave ala TradingView (grid 24x24): zigzag dengan lingkaran
+/// berongga di setiap titik. Path tanpa lingkaran di titik awal dan berpanah di titik akhir;
+/// Elliott Wave diberi label gelombang di atas titik ke-2 & titik terakhir.
+@immutable
+class _WaveIconShape {
+  final List<Offset> points;
+  final bool endArrow;
+
+  /// Label di atas titik ke-2 & titik terakhir; null = tanpa label.
+  final (String, String)? labels;
+
+  const _WaveIconShape(this.points, {this.endArrow = false, this.labels});
+
+  static const _WaveIconShape path = _WaveIconShape(<Offset>[
+    Offset(2, 16),
+    Offset(7.8, 9.5),
+    Offset(14.2, 15.2),
+    Offset(22, 7.5),
+  ], endArrow: true);
+
+  static const List<Offset> _elliottPoints = <Offset>[
+    Offset(2.5, 20.5),
+    Offset(9, 14),
+    Offset(15, 20.5),
+    Offset(21.5, 14),
+  ];
+  static const _WaveIconShape elliottImpulse = _WaveIconShape(
+    _elliottPoints,
+    labels: ('1', '5'),
+  );
+  static const _WaveIconShape elliottCorrection = _WaveIconShape(
+    _elliottPoints,
+    labels: ('A', 'C'),
+  );
+  static const _WaveIconShape elliottTriangle = _WaveIconShape(
+    _elliottPoints,
+    labels: ('A', 'E'),
+  );
+
+  bool hasRing(int index) =>
+      !endArrow || (index > 0 && index < points.length - 1);
+}
+
+class _WaveVectorIcon extends StatelessWidget {
+  final Color color;
+  final _WaveIconShape shape;
+
+  const _WaveVectorIcon({required this.color, required this.shape});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size(24, 24),
+      painter: _WavePainter(color, shape),
+    );
+  }
+}
+
+class _WavePainter extends CustomPainter {
+  final Color color;
+  final _WaveIconShape shape;
+  _WavePainter(this.color, this.shape);
+
+  // Lingkaran kecil & garis tipis supaya segmen antar titik tetap terlihat panjang (seperti TradingView).
+  static const double _ringRadius = 1.7;
+  static const double _strokeWidth = 1.5;
+  static const double _arrowSize = 5;
+  static const double _arrowHalfAngle = math.pi / 6;
+  static const double _labelFontSize = 7.5;
+
+  /// Jarak dasar label ke tepi atas lingkaran titiknya.
+  static const double _labelGap = 1.5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint strokePaint = Paint()
+      ..color = color
+      ..strokeWidth = _strokeWidth
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final List<Offset> points = shape.points;
+
+    // Segmen berhenti di tepi lingkaran supaya tidak masuk ke rongganya.
+    for (int i = 1; i < points.length; i++) {
+      final Offset from = points[i - 1];
+      final Offset to = points[i];
+      final Offset unit = (to - from) / (to - from).distance;
+      canvas.drawLine(
+        shape.hasRing(i - 1) ? from + unit * _ringRadius : from,
+        shape.hasRing(i) ? to - unit * _ringRadius : to,
+        strokePaint,
+      );
+    }
+    for (int i = 0; i < points.length; i++) {
+      if (shape.hasRing(i)) {
+        canvas.drawCircle(points[i], _ringRadius, strokePaint);
+      }
+    }
+
+    if (shape.endArrow) {
+      final Offset tip = points.last;
+      final double angle = (tip - points[points.length - 2]).direction;
+      canvas.drawPath(
+        Path()..addPolygon(<Offset>[
+          tip - Offset.fromDirection(angle - _arrowHalfAngle, _arrowSize),
+          tip,
+          tip - Offset.fromDirection(angle + _arrowHalfAngle, _arrowSize),
+        ], false),
+        strokePaint,
+      );
+    }
+
+    if (shape.labels case (final String first, final String last)) {
+      _drawLabel(canvas, first, points[1]);
+      _drawLabel(canvas, last, points.last);
+    }
+  }
+
+  void _drawLabel(Canvas canvas, String text, Offset point) {
+    final TextPainter label = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: _labelFontSize,
+          fontWeight: FontWeight.w700,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    label.paint(
+      canvas,
+      Offset(
+        point.dx - label.width / 2,
+        point.dy - _ringRadius - _labelGap - label.height,
+      ),
+    );
+    label.dispose();
+  }
+
+  @override
+  bool shouldRepaint(covariant _WavePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.shape != shape;
 }

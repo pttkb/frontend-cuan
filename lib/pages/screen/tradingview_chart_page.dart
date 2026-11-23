@@ -290,6 +290,12 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                       onRectangleAdded: (_) =>
                           _drawings.finishDrawing(ChartDrawingTool.rectangle),
                       onRectanglesChanged: _drawings.setRectangles,
+                      waves: _drawings.waves,
+                      drawingWave: _drawings.drawingWave,
+                      onWavesChanged: _drawings.setWaves,
+                      texts: _drawings.texts,
+                      isDrawingText: _drawings.isDrawing(ChartDrawingTool.text),
+                      onTextsChanged: _drawings.setTexts,
                       upColor: upColor,
                       downColor: downColor,
                       gridColor: cs.outline.withValues(alpha: .15),
@@ -382,6 +388,16 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                                       'Geser untuk mengarahkan crosshair, ketuk untuk menaruh titik 1 lalu titik 2 Trendline',
                                     ChartDrawingTool.rectangle =>
                                       'Geser untuk mengarahkan crosshair, ketuk untuk menaruh sudut 1 lalu sudut 2 Box Area',
+                                    ChartDrawingTool.path =>
+                                      'Geser untuk mengarahkan crosshair, ketuk untuk menaruh titik. Ketuk 2x di titik terakhir untuk selesai',
+                                    ChartDrawingTool.elliottImpulse =>
+                                      'Geser untuk mengarahkan crosshair, ketuk untuk menaruh 6 titik (0-1-2-3-4-5)',
+                                    ChartDrawingTool.elliottCorrection =>
+                                      'Geser untuk mengarahkan crosshair, ketuk untuk menaruh 4 titik (0-A-B-C)',
+                                    ChartDrawingTool.elliottTriangle =>
+                                      'Geser untuk mengarahkan crosshair, ketuk untuk menaruh 6 titik (0-A-B-C-D-E)',
+                                    ChartDrawingTool.text =>
+                                      'Geser untuk mengarahkan crosshair, ketuk untuk menaruh Text',
                                     ChartDrawingTool.fibonacci || null =>
                                       'Geser untuk mengarahkan crosshair, ketuk untuk menaruh titik asal lalu puncak Fibonacci',
                                   },
