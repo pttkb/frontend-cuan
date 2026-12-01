@@ -136,13 +136,20 @@ class TvChartWidget extends StatefulWidget {
     this.onIndicatorValues,
   });
 
+  /// Asset halaman chart (Lightweight Charts + indikator + drawing tools).
+  static const String _htmlAsset = 'assets/charts/tv_chart.html';
+
+  /// Web: iframe memuat URL asset Flutter (`assets/<key asset>`), bukan HTML di memori.
+  /// initialData di web dimuat sebagai URL `data:` yang tidak bisa memuat script relatif
+  /// (Lightweight Charts, indicators.js, dst.) dan beda origin, jadi JS chart tak bisa dipanggil.
+  static const String _webHtmlUrl = 'assets/$_htmlAsset';
+
+  /// HTML chart di memori supaya native tidak membaca file tiap kali chart dibuka.
   static String? _cachedHtml;
   static Future<void> preload({bool force = false}) async {
     try {
-      if (force) {
-        rootBundle.evict('assets/charts/tv_chart.html');
-      }
-      _cachedHtml = await rootBundle.loadString('assets/charts/tv_chart.html');
+      if (force) rootBundle.evict(_htmlAsset);
+      _cachedHtml = await rootBundle.loadString(_htmlAsset);
     } catch (_) {}
   }
 
@@ -182,10 +189,9 @@ class _TvChartWidgetState extends State<TvChartWidget> {
   @override
   void initState() {
     super.initState();
-    if (kDebugMode) {
-      TvChartWidget.preload(force: true);
-    } else if (TvChartWidget._cachedHtml == null) {
-      TvChartWidget.preload();
+    // HTML di memori hanya dipakai native (lihat TvChartWidget._webHtmlUrl).
+    if (!kIsWeb && (kDebugMode || TvChartWidget._cachedHtml == null)) {
+      TvChartWidget.preload(force: kDebugMode);
     }
     listenToWebMessages((String type, dynamic payload) {
       if (!mounted) return;
@@ -496,18 +502,21 @@ class _TvChartWidgetState extends State<TvChartWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final String? cachedHtml = kIsWeb ? null : TvChartWidget._cachedHtml;
     final InAppWebView webview = InAppWebView(
-      initialData: TvChartWidget._cachedHtml != null
-          ? InAppWebViewInitialData(
-              data: TvChartWidget._cachedHtml!,
+      initialData: cachedHtml == null
+          ? null
+          : InAppWebViewInitialData(
+              data: cachedHtml,
               mimeType: 'text/html',
               encoding: 'utf-8',
-              baseUrl: !kIsWeb && Platform.isAndroid
+              baseUrl: Platform.isAndroid
                   ? WebUri('file:///android_asset/flutter_assets/assets/charts/')
                   : null,
-            )
-          : null,
-      initialFile: TvChartWidget._cachedHtml == null ? 'assets/charts/tv_chart.html' : null,
+            ),
+      initialFile: cachedHtml != null
+          ? null
+          : (kIsWeb ? TvChartWidget._webHtmlUrl : TvChartWidget._htmlAsset),
       initialSettings: InAppWebViewSettings(
         transparentBackground: true,
         disableVerticalScroll: false,
@@ -767,20 +776,23 @@ class _TvChartWidgetState extends State<TvChartWidget> {
   }
 
   Future<void> _debugReloadChart() async {
+    // Web: iframe sudah memuat URL asset, cukup dimuat ulang (lihat TvChartWidget._webHtmlUrl).
+    if (kIsWeb) {
+      await _ctrl?.reload();
+      return;
+    }
     try {
-      rootBundle.evict('assets/charts/tv_chart.html');
-      final String htmlData = await rootBundle.loadString('assets/charts/tv_chart.html');
+      rootBundle.evict(TvChartWidget._htmlAsset);
+      final String htmlData = await rootBundle.loadString(TvChartWidget._htmlAsset);
       TvChartWidget._cachedHtml = htmlData;
       await InAppWebViewController.clearAllCache();
-      WebUri? baseUri;
-      if (!kIsWeb && Platform.isAndroid) {
-        baseUri = WebUri('file:///android_asset/flutter_assets/assets/charts/');
-      }
       await _ctrl?.loadData(
         data: htmlData,
         mimeType: 'text/html',
         encoding: 'utf-8',
-        baseUrl: baseUri,
+        baseUrl: Platform.isAndroid
+            ? WebUri('file:///android_asset/flutter_assets/assets/charts/')
+            : null,
       );
     } catch (e) {
       debugPrint("DEBUG_RELOAD_ERROR: $e");
