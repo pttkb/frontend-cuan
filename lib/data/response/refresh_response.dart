@@ -9,7 +9,15 @@ class RefreshResponse {
   @JsonKey(name: 'expires_in')
   final int expiresIn;
 
-  RefreshResponse({required this.accessToken, required this.expiresIn});
+  /// Refresh token pengganti (masa sesi bergeser tiap dipakai). Null kalau server tidak mengirimnya.
+  @JsonKey(name: 'Refresh_token')
+  final String? refreshToken;
+
+  RefreshResponse({
+    required this.accessToken,
+    required this.expiresIn,
+    this.refreshToken,
+  });
 
   factory RefreshResponse.fromJson(Map<String, dynamic> json) =>
       _$RefreshResponseFromJson(json);

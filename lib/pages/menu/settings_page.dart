@@ -18,10 +18,12 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Tarik profil sekali bila belum ada
+    // Tarik profil bila belum ada, hanya saat halaman pertama dibuka (bukan lagi sesudah logout
+    // mengosongkan profil)
+    if (_requestedProfile) return;
+    _requestedProfile = true;
     final auth = context.read<AuthProvider>();
-    if (!_requestedProfile && auth.me == null && !auth.loading) {
-      _requestedProfile = true;
+    if (auth.me == null && !auth.loading) {
       // post-frame supaya aman dari build pertama
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) auth.refreshMe();
@@ -232,18 +234,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
               );
-              if (ok != true) return;
+              if (ok != true || !context.mounted) return;
 
-              // 1) Bersihkan session sesuai implementasi kamu (pilih salah satu)
-              // a) Provider / Auth controller
-              // await context.read<AuthController>().logout();
-
-              // b) FirebaseAuth
-              // await FirebaseAuth.instance.signOut();
-
-              // c) SharedPreferences (contoh sederhana)
-              // final prefs = await SharedPreferences.getInstance();
-              // await prefs.remove('auth_token'); // dsb.
+              // 1) Hapus token. Tanpa ini user masih dianggap login saat app dibuka lagi.
+              await context.read<AuthProvider>().logout();
 
               if (!context.mounted) return;
 

@@ -131,6 +131,56 @@ void main() {
     expect(t.storage.refresh, isNull);
   });
 
+  test('refresh token pengganti dari server disimpan (masa sesi bergeser)', () async {
+    final t = _setup(
+      onRefreshCall: (_) => (
+        status: 200,
+        body: {'Access_token': 'new', 'expires_in': 3600, 'Refresh_token': 'r2'},
+      ),
+    );
+
+    await t.dio.get('/users/me');
+
+    expect(t.storage.access, 'new');
+    expect(t.storage.refresh, 'r2');
+  });
+
+  test('logout saat refresh masih berjalan: sesi tidak hidup lagi', () async {
+    late final _FakeStorage storage;
+    final t = _setup(
+      onRefreshCall: (_) {
+        storage.access = null; // user menekan logout sebelum balasan datang
+        storage.refresh = null;
+        return (
+          status: 200,
+          body: {'Access_token': 'new', 'expires_in': 3600, 'Refresh_token': 'r2'},
+        );
+      },
+    );
+    storage = t.storage;
+
+    await expectLater(t.dio.get('/users/me'), throwsA(isA<DioException>()));
+
+    expect(storage.access, isNull);
+    expect(storage.refresh, isNull);
+  });
+
+  test('penolakan untuk token lama tidak menghapus login yang lebih baru', () async {
+    late final _FakeStorage storage;
+    final t = _setup(
+      onRefreshCall: (_) {
+        storage.access = 'access-login-baru';
+        storage.refresh = 'refresh-login-baru';
+        return _unauthorized;
+      },
+    );
+    storage = t.storage;
+
+    await expectLater(t.dio.get('/users/me'), throwsA(isA<DioException>()));
+
+    expect(storage.refresh, 'refresh-login-baru');
+  });
+
   test('refresh gagal karena server error (500) atau 422: token TIDAK dihapus', () async {
     for (final status in [500, 422]) {
       final t = _setup(onRefreshCall: (_) => (status: status, body: {'detail': 'x'}));

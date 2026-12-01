@@ -8,6 +8,7 @@ import 'package:cuan_app/data/response/register_response.dart';
 import 'package:cuan_app/data/response/token_pair_response.dart';
 import 'package:cuan_app/data/response/update_me_response.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:cuan_app/data/core/api_client.dart';
 import 'package:cuan_app/data/core/auth_interceptor.dart';
 import 'package:cuan_app/data/core/token_storage.dart';
@@ -24,6 +25,10 @@ class AuthService {
     final dio = ApiClient.instance(interceptor);
     return AuthService._(dio, storage);
   }
+
+  /// Khusus test: pakai Dio sendiri (server tiruan).
+  @visibleForTesting
+  AuthService.withDio(this._dio, this._storage);
 
   Future<OtpLoginResponse> login({
     required String email,

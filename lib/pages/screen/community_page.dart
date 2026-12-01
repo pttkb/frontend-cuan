@@ -42,6 +42,10 @@ class _CommunityPageState extends State<CommunityPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<CommunityProvider>().fetchLink();
+      // Kalau app dibuka tanpa sinyal, profil belum ada: ambil lagi supaya member tidak
+      // ditawari "Join" padahal sudah aktif.
+      final auth = context.read<AuthProvider>();
+      if (auth.me == null) auth.refreshMe();
     });
   }
 

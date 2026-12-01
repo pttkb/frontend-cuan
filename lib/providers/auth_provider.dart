@@ -4,6 +4,7 @@ import 'package:cuan_app/data/response/me_response.dart';
 import 'package:cuan_app/data/services/users_service.dart';
 import 'package:cuan_app/pages/launch/otp_insert_page.dart';
 import 'package:cuan_app/utils/phone_format.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
@@ -28,20 +29,38 @@ class AuthProvider extends ChangeNotifier {
   String? get otpEmail => _otpEmail;
   String? get otpPhone => _otpPhone;
 
-  AuthProvider(this._storage) {
-    _auth = AuthService(_storage);
+  AuthProvider(this._storage, {AuthService? authService}) {
+    _auth = authService ?? AuthService(_storage);
     _users = UsersService.fromStorage(_storage);
   }
 
+  /// true = buka app dalam keadaan login.
+  ///
+  /// Sesi hanya dianggap tidak ada kalau belum selesai OTP / sudah logout (tanpa refresh token) atau
+  /// server MENOLAKNYA. Tidak ada sinyal atau server bermasalah tidak mengeluarkan user: app tetap
+  /// masuk, dan profil diambil lagi saat halaman membutuhkannya.
   Future<bool> bootstrap() async {
+    if (!await _hasSession()) return false;
     try {
-      final access = await _storage.getAccess();
-      if (access == null) return false;
       _me = await _auth.me();
       notifyListeners();
       return true;
+    } on DioException catch (e) {
+      // 403 = akun dikunci. Token tidak dihapus: kalau kuncinya dibuka, user tidak perlu OTP lagi.
+      if (e.response?.statusCode == 403) return false;
+      // kalau server menolak refresh token, TokenRefresher sudah menghapusnya
+      return _hasSession();
     } catch (_) {
-      return false;
+      return _hasSession();
+    }
+  }
+
+  Future<bool> _hasSession() async {
+    try {
+      final refresh = await _storage.getRefresh();
+      return refresh != null && refresh.isNotEmpty;
+    } catch (_) {
+      return false; // penyimpanan aman tidak terbaca
     }
   }
 
