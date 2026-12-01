@@ -28,4 +28,16 @@ class ApiPaths {
   static const communityLink = '/community/link';
 
   static const search = '/search';
+
+  // screening berita oleh AI (khusus superadmin)
+  static const screening = '/ai/screening';
+  static String screeningDetail(String id) => '/ai/screening/$id';
+  static String screeningSave(String id) => '/ai/screening/$id/save';
+
+  // chat AI dengan MCP Invezgo (khusus superadmin)
+  static const aiChat = '/ai/chat';
+  static String aiChatDetail(String id) => '/ai/chat/$id';
+  static String aiChatMessages(String id) => '/ai/chat/$id/messages';
+  static String aiChatSaveProposal(String turnId, int index) =>
+      '/ai/chat/turns/$turnId/proposals/$index/save';
 }

@@ -1,4 +1,12 @@
+import 'package:cuan_app/data/core/auth_interceptor.dart';
 import 'package:cuan_app/data/model/lesson.dart';
+import 'package:cuan_app/data/services/chat_service.dart';
+import 'package:cuan_app/data/services/screening_service.dart';
+import 'package:cuan_app/pages/screen/ai_chat_page.dart';
+import 'package:cuan_app/providers/chat_provider.dart';
+import 'package:cuan_app/pages/screen/news_screening_page.dart';
+import 'package:cuan_app/providers/screening_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:cuan_app/pages/launch/animated_splash_page.dart';
 import 'package:cuan_app/pages/launch/welcome_page.dart';
 import 'package:cuan_app/pages/menu/about_us_page.dart';
@@ -61,6 +69,10 @@ class AppRoutes {
 
   //detail
   static const keyStats = '/key_stats';
+
+  //superadmin
+  static const newsScreening = '/news_screening';
+  static const aiChat = '/ai_chat';
 
   //payment
   static const paymentMethod = '/payment_method';
@@ -241,6 +253,19 @@ class AppRoutes {
       final ticker = args?['ticker'] as String? ?? '';
       return KeyStatisticsPage(ticker: ticker);
     },
+
+    //superadmin: state dibuat per kunjungan halaman, jadi tidak terbawa ke akun lain
+    newsScreening: (_) => ChangeNotifierProvider(
+      create: (context) => ScreeningProvider(
+        ScreeningService(context.read<AuthInterceptor>()),
+      ),
+      child: const NewsScreeningPage(),
+    ),
+    aiChat: (_) => ChangeNotifierProvider(
+      create: (context) =>
+          ChatProvider(ChatService(context.read<AuthInterceptor>())),
+      child: const AiChatPage(),
+    ),
 
     //payment
     paymentMethod: (_) => PaymentMethodPage(),

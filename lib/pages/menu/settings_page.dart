@@ -147,6 +147,22 @@ class _SettingsPageState extends State<SettingsPage> {
           const _Line(),
 
           // ==== Items ====
+          if (me?.role == 'superadmin') ...[
+            _SettingsItem(
+              label: 'Chat AI',
+              onTap: () {
+                Navigator.pushNamed(context, AppRoutes.aiChat);
+              },
+            ),
+            const _Line(),
+            _SettingsItem(
+              label: 'Screening Berita (AI)',
+              onTap: () {
+                Navigator.pushNamed(context, AppRoutes.newsScreening);
+              },
+            ),
+            const _Line(),
+          ],
           _SettingsItem(
             label: 'Your Profile',
             onTap: () {
