@@ -19,6 +19,9 @@ class ScreeningNews {
   /// true bila sudah disimpan sebagai berita pendukung.
   final bool saved;
 
+  /// true bila penilaiannya diambil dari screening sebelumnya (tidak dinilai ulang, tanpa biaya).
+  final bool reused;
+
   const ScreeningNews({
     required this.key,
     required this.sourceName,
@@ -32,6 +35,7 @@ class ScreeningNews {
     this.reason,
     this.keyFacts = const [],
     this.saved = false,
+    this.reused = false,
   });
 
   factory ScreeningNews.fromJson(Map<String, dynamic> json) => ScreeningNews(
@@ -49,6 +53,7 @@ class ScreeningNews {
     reason: json['reason'] as String?,
     keyFacts: [...(json['key_facts'] as List? ?? const []).map((e) => '$e')],
     saved: json['saved'] as bool? ?? false,
+    reused: json['reused'] as bool? ?? false,
   );
 }
 

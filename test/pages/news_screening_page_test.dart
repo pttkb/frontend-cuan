@@ -63,6 +63,7 @@ Screening _job(String status, {List<String> saved = const []}) =>
                 'verdict': 'bias',
                 'reason': 'Hanya pergerakan harga.',
                 'saved': saved.contains('B1'),
+                'reused': true,
               },
               {
                 'key': 'B2',
@@ -166,6 +167,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('BERPENGARUH'), findsOneWidget);
     expect(find.text('BIAS'), findsOneWidget);
+    // hanya B1 yang penilaiannya diambil dari screening sebelumnya
+    expect(find.text('Penilaian sebelumnya'), findsOneWidget);
     expect(find.text('Satu berita layak jadi pendukung.'), findsOneWidget);
     expect(find.textContaining(r'biaya ±US$0.38'), findsOneWidget);
     // belum ada pilihan: tombol simpan mati, tidak ada yang dipilih otomatis

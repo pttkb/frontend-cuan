@@ -310,6 +310,13 @@ class _NewsCard extends StatelessWidget {
                       VerdictChip(news.verdict),
                       if (news.saved)
                         Text('Tersimpan', style: theme.textTheme.labelSmall),
+                      if (news.reused)
+                        Text(
+                          'Penilaian sebelumnya',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 6),
