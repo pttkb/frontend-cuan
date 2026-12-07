@@ -12,6 +12,8 @@ import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/tab_page_route.dart';
+import 'package:cuan_app/pages/screen/key_statistics_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -373,6 +375,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                       SliverPersistentHeader(
                         pinned: true,
                         delegate: _TabBarHeader(
+                          KeyStatisticsPage.tabsHeroTag(widget.ticker),
                           TabBar(
                             onTap: (i) async {
                               final controller = DefaultTabController.of(
@@ -389,10 +392,17 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                   () => controller.animateTo(keep),
                                 );
 
-                                final res = await Navigator.pushNamed(
+                                // Terasa seperti pindah tab: halaman masuk dari
+                                // samping searah tab, strip tab ikut terbang.
+                                final res = await pushTabPage<Object?>(
                                   context,
-                                  AppRoutes.keyStats,
-                                  arguments: {'ticker': widget.ticker},
+                                  (_) =>
+                                      KeyStatisticsPage(ticker: widget.ticker),
+                                  settings: RouteSettings(
+                                    name: AppRoutes.keyStats,
+                                    arguments: {'ticker': widget.ticker},
+                                  ),
+                                  dir: keep > 1 ? -1 : 1,
                                 );
 
                                 if (!context.mounted) return;
@@ -1311,8 +1321,9 @@ class _BrokerTabState extends State<_BrokerTab> {
 /* ---------- Pinned TabBar (Sliver header) ---------- */
 
 class _TabBarHeader extends SliverPersistentHeaderDelegate {
+  final Object _heroTag;
   final TabBar _tabBar;
-  _TabBarHeader(this._tabBar);
+  _TabBarHeader(this._heroTag, this._tabBar);
 
   @override
   Widget build(
@@ -1322,7 +1333,7 @@ class _TabBarHeader extends SliverPersistentHeaderDelegate {
   ) {
     return Container(
       color: Theme.of(context).colorScheme.surface,
-      child: _tabBar,
+      child: TabStripHero(tag: _heroTag, tabBar: _tabBar),
     );
   }
 
