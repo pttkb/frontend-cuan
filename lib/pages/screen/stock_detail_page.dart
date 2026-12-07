@@ -13,6 +13,7 @@ import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
@@ -2065,47 +2066,96 @@ class _Pill extends StatelessWidget {
   static const _minH = 32.0; // dari 36
   static const _minW = 62.0; // sedikit lebih sempit
   static const _iconW = 14.0;
+  static const _gap = 4.0;
+  static const _duration = Duration(milliseconds: 260);
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
+    final style = Theme.of(context).textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: selected ? cs.primary : cs.onSurface,
+    );
 
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        constraints: const BoxConstraints(minWidth: _minW, minHeight: _minH),
-        decoration: BoxDecoration(
-          color: selected ? cs.primary.withOpacity(.12) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected
-                ? cs.primary.withOpacity(.30)
-                : cs.outline.withOpacity(.25),
+    return Semantics(
+      button: true,
+      toggled: selected,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: AnimatedContainer(
+          duration: _duration,
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          constraints: const BoxConstraints(minWidth: _minW, minHeight: _minH),
+          decoration: BoxDecoration(
+            color: selected ? cs.primary.withOpacity(.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected
+                  ? cs.primary.withOpacity(.30)
+                  : cs.outline.withOpacity(.25),
+            ),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ruang ikon SELALU ada -> lebar stabil
-            SizedBox(
-              width: _iconW,
-              child: Opacity(
-                opacity: selected ? 1 : 0,
-                child: Icon(Icons.check, size: _iconW, color: cs.primary),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Penentu ukuran (tak terlihat): selebar versi aktif, supaya chip
+              // tidak melebar/menyempit dan baris tidak ikut bergeser.
+              Opacity(
+                opacity: 0,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: _iconW + _gap),
+                    Text(label, style: style),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 4), // spacer SELALU ada
-            Text(
-              label,
-              style: t.labelMedium?.copyWith(
-                // ganti dari labelLarge
-                fontWeight: FontWeight.w700,
-                color: selected ? cs.primary : cs.onSurface,
+              // Isi yang terlihat, selalu di tengah: tidak aktif = teks saja;
+              // aktif = centang tumbuh dari kiri (sedikit memantul), teks bergeser.
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: selected ? 1 : 0),
+                duration: _duration,
+                curve: selected ? Curves.easeOutBack : Curves.easeInCubic,
+                builder: (context, v, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Align+widthFactor: lebar mengikuti ikon × v (tinggi tetap
+                    // setinggi ikon). Jangan OverflowBox — ia memakai tinggi
+                    // maksimum parent dan bisa tak terhingga di toolbar ini.
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: v.clamp(0.0, 1.0),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: _gap),
+                        child: Opacity(
+                          opacity: v.clamp(0.0, 1.0),
+                          child: Transform.scale(
+                            scale: v.clamp(0.0, 1.2),
+                            child: Icon(
+                              Icons.check,
+                              size: _iconW,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    AnimatedDefaultTextStyle(
+                      duration: _duration,
+                      style: style ?? const TextStyle(),
+                      child: Text(label),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
