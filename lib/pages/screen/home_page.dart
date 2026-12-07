@@ -15,6 +15,8 @@ import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/idx_session.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
+import 'package:cuan_app/components/live_price.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -411,9 +413,19 @@ class _HomePageState extends State<HomePage>
                                           crossAxisAlignment:
                                               CrossAxisAlignment.end,
                                           children: [
-                                            Text(
-                                              (p.ihsgLast ?? candles.last.close)
-                                                  .toStringAsFixed(0),
+                                            // Berdetak saat IHSG live berubah;
+                                            // ganti rentang (1D/1W/..) tidak.
+                                            LivePriceText(
+                                              id: p.indexInterval,
+                                              value:
+                                                  p.ihsgLast ??
+                                                  candles.last.close,
+                                              text:
+                                                  (p.ihsgLast ??
+                                                          candles.last.close)
+                                                      .toStringAsFixed(0),
+                                              upColor: upColor,
+                                              downColor: downColor,
                                               style: t.textTheme.titleMedium
                                                   ?.copyWith(
                                                     fontWeight: FontWeight.w800,
@@ -704,7 +716,48 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
 }
 /* ===================== List saham ===================== */
 
-class _TabList extends StatelessWidget {
+/// Menyimpan kapan daftar pertama kali berisi, supaya baris-baris awal
+/// muncul bertahap (sekali, bukan tiap refresh atau saat menggulir).
+class _TabList extends StatefulWidget {
+  final bool loading;
+  final String? error;
+  final List<StockListItem>? data;
+  final Future<void> Function() onRefresh;
+  final String? caption;
+  final bool foreign;
+  const _TabList({
+    required this.loading,
+    required this.error,
+    required this.data,
+    required this.onRefresh,
+    this.caption,
+    this.foreign = false,
+  });
+
+  @override
+  State<_TabList> createState() => _TabListState();
+}
+
+class _TabListState extends State<_TabList> {
+  final _stagger = StaggerWindow();
+
+  @override
+  Widget build(BuildContext context) {
+    _stagger.mark(hasData: (widget.data ?? const []).isNotEmpty);
+    return _TabListBody(
+      loading: widget.loading,
+      error: widget.error,
+      data: widget.data,
+      onRefresh: widget.onRefresh,
+      caption: widget.caption,
+      foreign: widget.foreign,
+      stagger: _stagger,
+    );
+  }
+}
+
+class _TabListBody extends StatelessWidget {
+  final StaggerWindow stagger;
   final bool loading;
   final String? error;
   final List<StockListItem>? data;
@@ -715,7 +768,8 @@ class _TabList extends StatelessWidget {
 
   /// true = tab Net Foreign: kolom kanan menampilkan net asing (Rp) di atas harga.
   final bool foreign;
-  const _TabList({
+  const _TabListBody({
+    required this.stagger,
     required this.loading,
     required this.error,
     required this.data,
@@ -878,8 +932,11 @@ class _TabList extends StatelessWidget {
                           : Colors.red.shade600,
                     ),
                   ),
-                Text(
-                  price > 0 ? price.toStringAsFixed(0) : '-',
+                // Harga live Watchlist: berdetak naik/turun saat berubah.
+                LivePriceText(
+                  id: s.ticker,
+                  value: price > 0 ? price : null,
+                  text: price > 0 ? price.toStringAsFixed(0) : '-',
                   style: foreign
                       ? t.labelSmall?.copyWith(
                           color: cs.onSurface.withOpacity(.7),
@@ -938,7 +995,15 @@ class _TabList extends StatelessWidget {
             (caption == null ? 0 : 1) +
             1 /* header */ +
             (items.isEmpty ? 1 : items.length),
-        separatorBuilder: (_, __) => const Divider(height: 1),
+        // Baris (dan garisnya) muncul bertahap saat data pertama tampil.
+        separatorBuilder: (_, i) {
+          final row = i - 1 - (caption == null ? 0 : 1);
+          return StaggerIn(
+            index: row < 0 ? 0 : row,
+            animate: row >= 0 && stagger.shouldAnimate(row),
+            child: const Divider(height: 1),
+          );
+        },
         itemBuilder: (_, i) {
           if (caption != null) {
             if (i == 0) {
@@ -956,7 +1021,11 @@ class _TabList extends StatelessWidget {
           }
           if (i == 0) return header();
           if (items.isEmpty) return statusCell();
-          return row(items[i - 1]);
+          return StaggerIn(
+            index: i - 1,
+            animate: stagger.shouldAnimate(i - 1),
+            child: row(items[i - 1]),
+          );
         },
       ),
     );
