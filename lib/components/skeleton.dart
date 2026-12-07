@@ -583,62 +583,72 @@ class PosterGridSkeleton extends StatelessWidget {
 
 /// Detail playlist video: gambar besar di atas, progres, deskripsi, daftar part.
 class VideoDetailSkeleton extends StatelessWidget {
-  const VideoDetailSkeleton({super.key});
+  /// [cover] false: tanpa kotak cover 16:9 dan tanpa scroll sendiri, untuk
+  /// dipasang di bawah header cover asli (mis. tujuan Hero).
+  const VideoDetailSkeleton({super.key, this.cover = true});
+
+  final bool cover;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: 'Memuat video',
-    child: Shimmer(
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
+  Widget build(BuildContext context) {
+    final body = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const AspectRatio(
-            aspectRatio: 16 / 9,
-            child: SkeletonBox(height: double.infinity, radius: 0),
+          const Row(
+            children: [
+              SkeletonBox(width: 90, height: 14),
+              Spacer(),
+              SkeletonBox(width: 110, height: 32, radius: 16),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    SkeletonBox(width: 90, height: 14),
-                    Spacer(),
-                    SkeletonBox(width: 110, height: 32, radius: 16),
-                  ],
+          const SizedBox(height: 22),
+          const SkeletonBox(width: 110, height: 16),
+          const SizedBox(height: 10),
+          const ParagraphSkeleton(lines: 2),
+          const SizedBox(height: 22),
+          const SkeletonBox(width: 80, height: 16),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (var i = 0; i < 2; i++) ...[
+                const Expanded(
+                  child: AspectRatio(
+                    aspectRatio: .62,
+                    child: SkeletonBox(height: double.infinity, radius: 16),
+                  ),
                 ),
-                const SizedBox(height: 22),
-                const SkeletonBox(width: 110, height: 16),
-                const SizedBox(height: 10),
-                const ParagraphSkeleton(lines: 2),
-                const SizedBox(height: 22),
-                const SkeletonBox(width: 80, height: 16),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    for (var i = 0; i < 2; i++) ...[
-                      const Expanded(
-                        child: AspectRatio(
-                          aspectRatio: .62,
-                          child: SkeletonBox(
-                            height: double.infinity,
-                            radius: 16,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                  ],
-                ),
+                const SizedBox(width: 12),
               ],
-            ),
+            ],
           ),
         ],
       ),
-    ),
-  );
+    );
+    if (!cover) {
+      return Semantics(
+        label: 'Memuat video',
+        child: Shimmer(child: body),
+      );
+    }
+    return Semantics(
+      label: 'Memuat video',
+      child: Shimmer(
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            const AspectRatio(
+              aspectRatio: 16 / 9,
+              child: SkeletonBox(height: double.infinity, radius: 0),
+            ),
+            body,
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Profil: avatar + nama, lalu baris-baris data.

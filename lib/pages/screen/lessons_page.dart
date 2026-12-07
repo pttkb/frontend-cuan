@@ -8,6 +8,7 @@ import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/hero_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -28,7 +29,14 @@ class LessonsPage extends StatefulWidget {
     required this.videoId,
     this.position = Duration.zero,
     this.duration = Duration.zero,
+    this.cover,
+    this.heroTag,
   });
+
+  /// Thumbnail part (default: cover playlist). Tampil di area pemutar sampai
+  /// video siap, dan jadi tujuan Hero dari kartu part.
+  final String? cover;
+  final String? heroTag;
 
   @override
   State<LessonsPage> createState() => _LessonsPageState();
@@ -44,6 +52,7 @@ class _LessonsPageState extends State<LessonsPage> {
   bool _hasRealProgress = false;
   bool _hasSeeked = false;
   double? _resumePct;
+  bool _videoRequested = false; // frame pertama: jangan tampilkan video lama
   @override
   void initState() {
     // TODO: implement initState
@@ -54,8 +63,13 @@ class _LessonsPageState extends State<LessonsPage> {
   // Ambil video + progress lalu siapkan player. Dipanggil lagi setelah user jadi member.
   Future<void> _initVideo() async {
     final p = context.read<VblProvider>();
+    if (!_videoRequested) setState(() => _videoRequested = true);
     await p.fetchVideo(widget.videoId); // GET /vbl/videos/{video_id}
     if (!mounted || p.videoLocked) return; // user regular: video khusus member
+    // Pemutar (WebView) baru dibuat setelah transisi halaman selesai: tidak
+    // memotong cover yang sedang terbang dan tidak bikin animasi patah-patah.
+    await _routeSettled();
+    if (!mounted) return;
 
     final prog = await p.fetchProgressForVideo(widget.videoId);
     if (prog != null && !prog.isCompleted) {
@@ -74,6 +88,21 @@ class _LessonsPageState extends State<LessonsPage> {
         setState(() {});
       }
     }
+  }
+
+  Future<void> _routeSettled() async {
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.isCompleted || anim.isDismissed) return;
+    final done = Completer<void>();
+    void listener(AnimationStatus s) {
+      if (s == AnimationStatus.completed || s == AnimationStatus.dismissed) {
+        anim.removeStatusListener(listener);
+        if (!done.isCompleted) done.complete();
+      }
+    }
+
+    anim.addStatusListener(listener);
+    await done.future;
   }
 
   Future<void> _becomeMember() async {
@@ -277,6 +306,201 @@ class _LessonsPageState extends State<LessonsPage> {
         ? 0
         : position.inMilliseconds / duration.inMilliseconds;
 
+    final locked = p.videoLocked;
+
+    // ======= Area pemutar 16:9, TETAP di atas (tidak ikut tergulir) =======
+    // Kalau pemutar ada di dalam ListView, begitu tergulir keluar layar widget-nya
+    // dibuang dan WebView YouTube ikut hancur -> video berhenti. Di luar ListView
+    // pemutar tetap hidup dan video terus jalan selama user membaca deskripsi.
+    // Di bawah pemutar ada thumbnail (tujuan Hero) yang terlihat selama memuat.
+    final playerArea = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: AspectRatio(
+        aspectRatio: 16 / 9,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CoverHero(
+              tag: widget.heroTag,
+              child: HeroCover(
+                url: widget.cover ?? widget.lesson.cover,
+                blur: locked ? 3 : 0,
+                fallbackIcon: Icons.play_circle_outline_rounded,
+              ),
+            ),
+            if (player != null)
+              ClipRRect(borderRadius: BorderRadius.circular(16), child: player)
+            else if (locked)
+              Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: .45),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Icon(
+                      Icons.lock_rounded,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
+                ),
+              )
+            else if (error == null)
+              const Center(child: CuanSpinner(size: 40)),
+          ],
+        ),
+      ),
+    );
+
+    final Widget body;
+    if (!_videoRequested || (loading && vd == null)) {
+      body = const _LessonBodySkeleton(key: ValueKey('loading'));
+    } else if (locked) {
+      body = SingleChildScrollView(
+        key: const ValueKey('locked'),
+        child: _MemberOnlyView(onJoin: _becomeMember),
+      );
+    } else if (error != null && vd == null) {
+      body = Center(
+        key: const ValueKey('error'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(error, style: TextStyle(color: cs.error)),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: _initVideo,
+              child: const Text('Coba lagi'),
+            ),
+          ],
+        ),
+      );
+    } else {
+      body = ListView(
+        key: const ValueKey('content'),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: [
+          // ======= Judul (Part n | Title) =======
+          RichText(
+            text: TextSpan(
+              style: t.textTheme.titleMedium?.copyWith(
+                color: cs.onSurface,
+                height: 1.25,
+                fontWeight: FontWeight.w800,
+              ),
+              children: [
+                TextSpan(
+                  text: 'Part ${widget.part} ',
+                  style: TextStyle(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const TextSpan(text: '| '),
+                TextSpan(text: widget.lesson.title),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // ======= Description (dari API video detail) =======
+          Text(
+            'Description',
+            style: t.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            vd?.description?.isNotEmpty == true ? vd!.description! : '—',
+            style: t.textTheme.bodyMedium?.copyWith(
+              color: cs.onSurface.withOpacity(.9),
+              height: 1.35,
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // ======= Progress tontonan (hanya tampilan, tidak bisa digeser) =======
+          // Dulu berupa Slider yang bisa digeser manual: itu menyimpan progres tanpa
+          // menonton dan melewati aturan minimal tonton untuk tombol Complete.
+          Text('Progress: ${_progressPct.toStringAsFixed(1)}%'),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: (_progressPct / 100).clamp(0.0, 1.0),
+              minHeight: 8,
+              backgroundColor: cs.surfaceContainerHighest,
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // ======= Tombol aksi =======
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: !_canComplete
+                      ? null
+                      : () async {
+                          setState(() => _progressPct = 100);
+                          await _persistProgress(
+                            isCompleted: true,
+                            forcePct: 100,
+                            force: true,
+                          ); // GANTI
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Ditandai Complete'),
+                              ),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.check_circle),
+                  label: const Text('Complete'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              IconButton.filledTonal(
+                onPressed: () {
+                  Navigator.pushNamed(
+                    context,
+                    AppRoutes.listVideo,
+                    arguments: {
+                      'lesson': widget.lesson,
+                      'playlistId': widget.playlistId,
+                    },
+                  );
+                },
+                icon: const Icon(Icons.list_alt),
+                tooltip: 'All Parts',
+              ),
+            ],
+          ),
+          if (!_canComplete) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Tonton lebih dari ${_completeMinPct.toStringAsFixed(0)}% video untuk menandai selesai.',
+              style: t.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Lessons'),
@@ -286,182 +510,62 @@ class _LessonsPageState extends State<LessonsPage> {
         ),
         centerTitle: false,
       ),
-      body: loading && vd == null
-          ? const VideoDetailSkeleton()
-          : p.videoLocked
-          ? _MemberOnlyView(onJoin: _becomeMember)
-          : error != null && vd == null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(error, style: TextStyle(color: cs.error)),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: () =>
-                        context.read<VblProvider>().fetchVideo(widget.videoId),
-                    child: const Text('Coba lagi'),
-                  ),
-                ],
+      body: Column(
+        children: [
+          playerArea,
+          Expanded(
+            child: RouteReveal(
+              start: .55,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                layoutBuilder: (current, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, ?current],
+                ),
+                child: body,
               ),
-            )
-          : Column(
-              children: [
-                // ======= Pemutar 16:9, TETAP di atas (tidak ikut tergulir) =======
-                // Kalau pemutar ada di dalam ListView, begitu tergulir keluar layar widget-nya
-                // dibuang dan WebView YouTube ikut hancur -> video berhenti. Di luar ListView
-                // pemutar tetap hidup dan video terus jalan selama user membaca deskripsi.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: player != null
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: player,
-                        )
-                      // fallback loading state sementara nunggu video_url & controller siap
-                      : ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: AspectRatio(
-                            aspectRatio: 16 / 9,
-                            child: Container(
-                              color: Colors.black12,
-                              child: const Center(
-                                child: CuanSpinner(size: 40),
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      16,
-                      16,
-                      24 + MediaQuery.paddingOf(context).bottom,
-                    ),
-                    children: [
-                      // ======= Judul (Part n | Title) =======
-                      RichText(
-                        text: TextSpan(
-                          style: t.textTheme.titleMedium?.copyWith(
-                            color: cs.onSurface,
-                            height: 1.25,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          children: [
-                            TextSpan(
-                              text: 'Part ${widget.part} ',
-                              style: TextStyle(
-                                color: cs.primary,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const TextSpan(text: '| '),
-                            TextSpan(text: widget.lesson.title),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // ======= Description (dari API video detail) =======
-                      Text(
-                        'Description',
-                        style: t.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        vd?.description?.isNotEmpty == true
-                            ? vd!.description!
-                            : '—',
-                        style: t.textTheme.bodyMedium?.copyWith(
-                          color: cs.onSurface.withOpacity(.9),
-                          height: 1.35,
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // ======= Progress tontonan (hanya tampilan, tidak bisa digeser) =======
-                      // Dulu berupa Slider yang bisa digeser manual: itu menyimpan progres tanpa
-                      // menonton dan melewati aturan minimal tonton untuk tombol Complete.
-                      Text('Progress: ${_progressPct.toStringAsFixed(1)}%'),
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(
-                          value: (_progressPct / 100).clamp(0.0, 1.0),
-                          minHeight: 8,
-                          backgroundColor: cs.surfaceContainerHighest,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // ======= Tombol aksi =======
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: !_canComplete
-                                  ? null
-                                  : () async {
-                                      setState(() => _progressPct = 100);
-                                      await _persistProgress(
-                                        isCompleted: true,
-                                        forcePct: 100,
-                                        force: true,
-                                      ); // GANTI
-                                      if (mounted) {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          const SnackBar(
-                                            content: Text('Ditandai Complete'),
-                                          ),
-                                        );
-                                      }
-                                    },
-                              icon: const Icon(Icons.check_circle),
-                              label: const Text('Complete'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          IconButton.filledTonal(
-                            onPressed: () {
-                              Navigator.pushNamed(
-                                context,
-                                AppRoutes.listVideo,
-                                arguments: {
-                                  'lesson': widget.lesson,
-                                  'playlistId': widget.playlistId,
-                                },
-                              );
-                            },
-                            icon: const Icon(Icons.list_alt),
-                            tooltip: 'All Parts',
-                          ),
-                        ],
-                      ),
-                      if (!_canComplete) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Tonton lebih dari ${_completeMinPct.toStringAsFixed(0)}% video untuk menandai selesai.',
-                          style: t.textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
             ),
+          ),
+        ],
+      ),
     );
   }
+}
+
+/// Isi Lessons selagi memuat (area pemutar sudah tampil dengan thumbnail).
+class _LessonBodySkeleton extends StatelessWidget {
+  const _LessonBodySkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Memuat video',
+    child: const Shimmer(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FractionallySizedBox(
+              widthFactor: .8,
+              child: SkeletonBox(height: 20),
+            ),
+            SizedBox(height: 22),
+            SkeletonBox(width: 110, height: 16),
+            SizedBox(height: 10),
+            ParagraphSkeleton(lines: 3),
+            SizedBox(height: 22),
+            SkeletonBox(width: 120, height: 12),
+            SizedBox(height: 10),
+            SkeletonBox(height: 8, radius: 999),
+            SizedBox(height: 18),
+            SkeletonBox(height: 44, radius: 22),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Ditampilkan ke user regular: video cuma bisa diakses member.

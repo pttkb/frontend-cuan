@@ -3,7 +3,7 @@ import 'package:cuan_app/utils/currency.dart';
 import 'package:cuan_app/pages/screen/research_content_page.dart';
 import 'package:cuan_app/providers/journals_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
-import 'package:cuan_app/components/journal_cover.dart';
+import 'package:cuan_app/components/hero_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -108,15 +108,9 @@ class _ResearchPageState extends State<ResearchPage> {
       total: total,
       // hint awal saja; status akses final tetap dari API detail
       isSubscriber: !item.isLocked,
-      heroTag: journalCoverTag(section, item.id),
+      heroTag: heroCoverTag('journal', section, item.id),
     );
-    // Animasi HP dimatikan: buka biasa tanpa cover terbang & fade.
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    await Navigator.of(context).push(
-      reduce
-          ? MaterialPageRoute(builder: page)
-          : JournalPageRoute(builder: page),
-    );
+    await pushHeroCover(context, page);
     // Balik dari konten (mungkin habis beli journal / jadi member): refresh status kunci di list
     if (!mounted) return;
     context.read<JournalsProvider>().fetchList();
@@ -351,7 +345,7 @@ class _HList extends StatelessWidget {
           width: kResearchCardWidth,
           child: _ResearchCard(
             item: items[i],
-            heroTag: journalCoverTag(section, items[i].id),
+            heroTag: heroCoverTag('journal', section, items[i].id),
             caption: items[i].category,
             onBookmark: () => onToggleBookmark(items[i]),
             onTap: () => onOpen(items[i]),
@@ -411,10 +405,13 @@ class _ResearchCard extends StatelessWidget {
                 ),
                 // Cover + gradien ikut "terbang" ke halaman isi (Hero).
                 Positioned.fill(
-                  child: Hero(
+                  child: CoverHero(
                     tag: heroTag,
-                    transitionOnUserGestures: true,
-                    child: JournalCover(url: item.cover, scrim: 1),
+                    child: HeroCover(
+                      url: item.cover,
+                      scrim: 1,
+                      fallbackIcon: Icons.menu_book_rounded,
+                    ),
                   ),
                 ),
                 Positioned(

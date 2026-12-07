@@ -4,6 +4,8 @@ import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/lesson.dart';
 import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/pages/screen/readme_page.dart';
+import 'package:cuan_app/pages/screen/video_detail_page.dart';
+import 'package:cuan_app/components/hero_cover.dart';
 import 'package:cuan_app/pages/screen/video_history_page.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
@@ -23,6 +25,27 @@ String _coverOrPlaceholder(String url, String placeholder) {
   return (u.startsWith('http://') || u.startsWith('https://'))
       ? u
       : placeholder;
+}
+
+/// Buka detail playlist; cover kartu terbang ke header halaman detail.
+void _openPlaylist(
+  BuildContext context,
+  VblPlaylistItem item,
+  Lesson lesson,
+  String heroTag,
+) {
+  pushHeroCover(
+    context,
+    (_) => VideoDetailPage(
+      lesson: lesson,
+      playlistId: item.playlistId,
+      heroTag: heroTag,
+    ),
+    settings: RouteSettings(
+      name: AppRoutes.videoDetail,
+      arguments: {'lesson': lesson, 'playlistId': item.playlistId},
+    ),
+  );
 }
 
 class _ModulPageState extends State<ModulPage> {
@@ -240,7 +263,7 @@ class _ModulPageState extends State<ModulPage> {
             ),
           );
         }
-        return _VblCard(item: results[i]);
+        return _VblCard(item: results[i], section: 'search');
       },
     );
   }
@@ -384,7 +407,7 @@ class _ModulPageState extends State<ModulPage> {
                   separatorBuilder: (_, __) => const SizedBox(width: 12),
                   itemBuilder: (_, i) => SizedBox(
                     width: cardWidth,
-                    child: _VblCard(item: rest[i]),
+                    child: _VblCard(item: rest[i], section: 'all'),
                   ),
                 ),
               ),
@@ -418,7 +441,7 @@ class _ModulPageState extends State<ModulPage> {
                   separatorBuilder: (_, __) => const SizedBox(width: 12),
                   itemBuilder: (_, i) => SizedBox(
                     width: cardWidth,
-                    child: _VblCard(item: fundamental[i]),
+                    child: _VblCard(item: fundamental[i], section: 'fundamental'),
                   ),
                 ),
               ),
@@ -554,39 +577,26 @@ class _HeroVbl extends StatelessWidget {
       category: item.category, // opsional
     );
 
+    final heroTag = heroCoverTag('playlist', 'hero', item.playlistId);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          Navigator.pushNamed(
-            context,
-            AppRoutes.videoDetail,
-            arguments: {
-              'lesson': lesson, // untuk UI
-              'playlistId': item.playlistId, // 👉 penting untuk API selanjutnya
-            },
-          );
-        },
+        onTap: () => _openPlaylist(context, item, lesson, heroTag),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: Stack(
             children: [
               const AspectRatio(aspectRatio: 16 / 9, child: SizedBox.expand()),
+              // Cover + gradien terbang ke header detail playlist.
               Positioned.fill(
-                child: Image.network(lesson.cover, fit: BoxFit.cover),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withOpacity(.15),
-                        Colors.black.withOpacity(.55),
-                      ],
-                    ),
+                child: CoverHero(
+                  tag: heroTag,
+                  child: HeroCover(
+                    url: lesson.cover,
+                    scrim: 1,
+                    scrimTop: .15,
+                    fallbackIcon: Icons.play_circle_outline_rounded,
                   ),
                 ),
               ),
@@ -640,7 +650,8 @@ class _HeroVbl extends StatelessWidget {
 
 class _VblCard extends StatelessWidget {
   final VblPlaylistItem item;
-  const _VblCard({required this.item});
+  final String section; // bagian dari tag hero, unik per daftar
+  const _VblCard({required this.item, required this.section});
 
   @override
   Widget build(BuildContext context) {
@@ -656,17 +667,12 @@ class _VblCard extends StatelessWidget {
       category: item.category,
     );
 
+    final heroTag = heroCoverTag('playlist', section, item.playlistId);
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          Navigator.pushNamed(
-            context,
-            AppRoutes.videoDetail,
-            arguments: {'lesson': lesson, 'playlistId': item.playlistId},
-          );
-        },
+        onTap: () => _openPlaylist(context, item, lesson, heroTag),
         child: Ink(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
@@ -681,19 +687,13 @@ class _VblCard extends StatelessWidget {
                   child: SizedBox.expand(),
                 ),
                 Positioned.fill(
-                  child: Image.network(lesson.cover, fit: BoxFit.cover),
-                ),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withOpacity(.10),
-                          Colors.black.withOpacity(.55),
-                        ],
-                      ),
+                  child: CoverHero(
+                    tag: heroTag,
+                    child: HeroCover(
+                      url: lesson.cover,
+                      scrim: 1,
+                      scrimTop: .10,
+                      fallbackIcon: Icons.play_circle_outline_rounded,
                     ),
                   ),
                 ),

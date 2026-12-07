@@ -6,6 +6,7 @@ import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/pages/menu/settings_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/styles/theme_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -47,6 +48,17 @@ class _MeServer implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Logout ikut mengosongkan sisa invoice QRIS (`QrisProvider.reset`).
+class _FakeQris extends ChangeNotifier implements QrisProvider {
+  bool resetCalled = false;
+
+  @override
+  void reset() => resetCalled = true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   testWidgets('Logout di Settings benar-benar menghapus sesi', (tester) async {
     await tester.binding.setSurfaceSize(const Size(500, 1800));
@@ -55,12 +67,14 @@ void main() {
     final dio = Dio(BaseOptions(baseUrl: 'http://test'))..httpClientAdapter = _MeServer();
     final auth = AuthProvider(storage, authService: AuthService.withDio(dio, storage));
     await tester.runAsync(auth.bootstrap); // profil terisi, jadi halaman tidak memuat ulang
+    final qris = _FakeQris();
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: ThemeController(ThemeMode.light)),
           ChangeNotifierProvider.value(value: auth),
+          ChangeNotifierProvider<QrisProvider>.value(value: qris),
         ],
         child: MaterialApp(
           home: const SettingsPage(),
@@ -78,5 +92,6 @@ void main() {
     expect(storage.access, isNull);
     expect(storage.refresh, isNull);
     expect(auth.me, isNull);
+    expect(qris.resetCalled, isTrue);
   });
 }

@@ -4,7 +4,7 @@ import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
-import 'package:cuan_app/components/journal_cover.dart';
+import 'package:cuan_app/components/hero_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -240,18 +240,14 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
     // Cover, judul, dan tanggal sudah ada dari list, jadi langsung tampil
     // (dan jadi tujuan Hero). Yang menunggu API hanya bagian isi.
     final blur = locked ? 3.0 : 0.0;
-    Widget cover = JournalCover(url: widget.item.cover, blur: blur);
-    if (widget.heroTag != null) {
-      cover = Hero(
-        tag: widget.heroTag!,
-        transitionOnUserGestures: true,
-        flightShuttleBuilder: journalCoverFlight(
-          url: widget.item.cover,
-          toBlur: blur,
-        ),
-        child: cover,
-      );
-    }
+    final cover = CoverHero(
+      tag: widget.heroTag,
+      child: HeroCover(
+        url: widget.item.cover,
+        blur: blur,
+        fallbackIcon: Icons.menu_book_rounded,
+      ),
+    );
 
     final Widget body;
     if (_loading) {
