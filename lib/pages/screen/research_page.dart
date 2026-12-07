@@ -3,6 +3,7 @@ import 'package:cuan_app/utils/currency.dart';
 import 'package:cuan_app/pages/screen/research_content_page.dart';
 import 'package:cuan_app/providers/journals_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/journal_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -96,17 +97,25 @@ class _ResearchPageState extends State<ResearchPage> {
     }).toList();
   }
 
-  Future<void> _openContent(ResearchItem item, {required int total}) async {
+  Future<void> _openContent(
+    ResearchItem item, {
+    required int total,
+    required String section,
+  }) async {
+    Widget page(_) => ResearchContentPage(
+      item: item,
+      index: 1,
+      total: total,
+      // hint awal saja; status akses final tetap dari API detail
+      isSubscriber: !item.isLocked,
+      heroTag: journalCoverTag(section, item.id),
+    );
+    // Animasi HP dimatikan: buka biasa tanpa cover terbang & fade.
+    final reduce = MediaQuery.disableAnimationsOf(context);
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ResearchContentPage(
-          item: item,
-          index: 1,
-          total: total,
-          // hint awal saja; status akses final tetap dari API detail
-          isSubscriber: !item.isLocked,
-        ),
-      ),
+      reduce
+          ? MaterialPageRoute(builder: page)
+          : JournalPageRoute(builder: page),
     );
     // Balik dari konten (mungkin habis beli journal / jadi member): refresh status kunci di list
     if (!mounted) return;
@@ -218,6 +227,7 @@ class _ResearchPageState extends State<ResearchPage> {
           const _SectionTitle('All Classes'),
           const SizedBox(height: 8),
           _HList(
+            section: 'all',
             items: all,
             isSubscriber: _isSubscriber,
             onToggleBookmark: (item) => setState(() {
@@ -250,7 +260,7 @@ class _ResearchPageState extends State<ResearchPage> {
               //     ),
               //   ));
               // }
-              _openContent(item, total: all.length);
+              _openContent(item, total: all.length, section: 'all');
             },
           ),
           const SizedBox(height: 18),
@@ -259,6 +269,7 @@ class _ResearchPageState extends State<ResearchPage> {
           const _SectionTitle('Free'),
           const SizedBox(height: 8),
           _HList(
+            section: 'free',
             items: free,
             isSubscriber: _isSubscriber,
             onToggleBookmark: (item) => setState(() {
@@ -266,7 +277,7 @@ class _ResearchPageState extends State<ResearchPage> {
               _bookmarks[item.id] = now;
             }),
             onOpen: (item) {
-              _openContent(item, total: free.length);
+              _openContent(item, total: free.length, section: 'free');
             },
           ),
           const SizedBox(height: 18),
@@ -275,6 +286,7 @@ class _ResearchPageState extends State<ResearchPage> {
           const _SectionTitle('Premium'),
           const SizedBox(height: 8),
           _HList(
+            section: 'premium',
             items: premium,
             isSubscriber: _isSubscriber,
             onToggleBookmark: (item) => setState(() {
@@ -282,7 +294,7 @@ class _ResearchPageState extends State<ResearchPage> {
               _bookmarks[item.id] = now;
             }),
             onOpen: (item) {
-              _openContent(item, total: premium.length);
+              _openContent(item, total: premium.length, section: 'premium');
             },
           ),
 
@@ -301,12 +313,14 @@ const double kResearchCardWidth = kResearchCardHeight * kResearchCardAspect;
 
 class _HList extends StatelessWidget {
   const _HList({
+    required this.section,
     required this.items,
     required this.onToggleBookmark,
     required this.isSubscriber,
     required this.onOpen,
   });
 
+  final String section; // bagian dari tag hero, unik per daftar
   final List<ResearchItem> items;
   final ValueChanged<ResearchItem> onToggleBookmark;
   final bool isSubscriber;
@@ -337,6 +351,7 @@ class _HList extends StatelessWidget {
           width: kResearchCardWidth,
           child: _ResearchCard(
             item: items[i],
+            heroTag: journalCoverTag(section, items[i].id),
             caption: items[i].category,
             onBookmark: () => onToggleBookmark(items[i]),
             onTap: () => onOpen(items[i]),
@@ -353,9 +368,11 @@ class _ResearchCard extends StatelessWidget {
     required this.onBookmark,
     required this.onTap,
     required this.caption,
+    required this.heroTag,
   });
 
   final ResearchItem item;
+  final String heroTag;
   final VoidCallback onBookmark;
   final VoidCallback onTap;
   final String caption;
@@ -392,21 +409,12 @@ class _ResearchCard extends StatelessWidget {
                   aspectRatio: kResearchCardAspect,
                   child: SizedBox.expand(),
                 ),
+                // Cover + gradien ikut "terbang" ke halaman isi (Hero).
                 Positioned.fill(
-                  child: Image.network(item.cover, fit: BoxFit.cover),
-                ),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: .08),
-                          Colors.black.withValues(alpha: .55),
-                        ],
-                      ),
-                    ),
+                  child: Hero(
+                    tag: heroTag,
+                    transitionOnUserGestures: true,
+                    child: JournalCover(url: item.cover, scrim: 1),
                   ),
                 ),
                 Positioned(

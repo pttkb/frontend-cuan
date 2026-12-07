@@ -1,0 +1,158 @@
+import 'package:cuan_app/components/journal_cover.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransition;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// Gambar network tidak tersedia di tes → errorBuilder JournalCover yang tampil.
+const _url = 'https://example.invalid/cover.png';
+
+class _Detail extends StatelessWidget {
+  const _Detail({required this.tag, this.blur = 0});
+  final String tag;
+  final double blur;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: ListView(
+      children: [
+        const RouteReveal(start: .4, child: Text('JUDUL')),
+        AspectRatio(
+          aspectRatio: 4 / 3,
+          child: Hero(
+            tag: tag,
+            flightShuttleBuilder: journalCoverFlight(url: _url, toBlur: blur),
+            child: JournalCover(url: _url, blur: blur),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _app({bool reduceMotion = false, double blur = 0}) => MaterialApp(
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+    child: child!,
+  ),
+  home: Builder(
+    builder: (context) {
+      Widget card(String section) => SizedBox(
+        width: 120,
+        height: 210,
+        child: GestureDetector(
+          key: ValueKey(section),
+          onTap: () => Navigator.of(context).push(
+            JournalPageRoute(
+              builder: (_) =>
+                  _Detail(tag: journalCoverTag(section, 'j1'), blur: blur),
+            ),
+          ),
+          child: Hero(
+            tag: journalCoverTag(section, 'j1'),
+            child: const JournalCover(url: _url, scrim: 1),
+          ),
+        ),
+      );
+      // Journal yang sama di dua daftar: tag harus berbeda.
+      return Scaffold(body: Row(children: [card('all'), card('free')]));
+    },
+  ),
+);
+
+double _opacityOf(WidgetTester t, String text) => t
+    .widget<Opacity>(
+      find.ancestor(of: find.text(text), matching: find.byType(Opacity)).first,
+    )
+    .opacity;
+
+void main() {
+  testWidgets('tag beda per daftar; cover terbang dengan gradien memudar', (
+    t,
+  ) async {
+    await t.pumpWidget(_app(blur: 3));
+    expect(t.takeException(), isNull); // tidak ada duplikat tag hero
+
+    await t.tap(find.byKey(const ValueKey('free')));
+    await t.pump(); // route mulai
+    await t.pump(const Duration(milliseconds: 200)); // tengah terbang
+
+    // Shuttle ada di overlay dengan gradien & blur di antara kartu dan tujuan.
+    final flying = t
+        .widgetList<JournalCover>(find.byType(JournalCover))
+        .where((c) => c.scrim > 0 && c.scrim < 1)
+        .toList();
+    expect(flying, hasLength(1));
+    expect(flying.single.blur, inExclusiveRange(0, 3));
+    // Judul masih muncul bertahap.
+    expect(_opacityOf(t, 'JUDUL'), lessThan(1));
+
+    await t.pumpAndSettle();
+    final dest = t.widget<JournalCover>(
+      find.descendant(
+        of: find.byType(_Detail),
+        matching: find.byType(JournalCover),
+      ),
+    );
+    expect(dest.scrim, 0);
+    expect(dest.blur, 3);
+    expect(_opacityOf(t, 'JUDUL'), 1);
+
+    // Kembali: terbang balik ke kartu tanpa error.
+    t.state<NavigatorState>(find.byType(Navigator)).pop();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 150));
+    expect(_opacityOf(t, 'JUDUL'), lessThan(1));
+    await t.pumpAndSettle();
+    expect(find.byType(_Detail), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('animasi HP dimatikan: RouteReveal langsung tampil penuh', (
+    t,
+  ) async {
+    await t.pumpWidget(_app(reduceMotion: true));
+    await t.tap(find.byKey(const ValueKey('all')));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.text('JUDUL'), findsOneWidget);
+    expect(
+      find.ancestor(of: find.text('JUDUL'), matching: find.byType(Opacity)),
+      findsNothing,
+    );
+    await t.pumpAndSettle();
+  });
+
+  testWidgets(
+    'route Android memudar, iOS tetap transisi bawaan',
+    (t) async {
+      await t.pumpWidget(_app());
+      await t.tap(find.byKey(const ValueKey('all')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      final cupertino = find.ancestor(
+        of: find.byType(_Detail),
+        matching: find.byType(CupertinoPageTransition),
+      );
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        expect(cupertino, findsOneWidget); // geser-kembali iOS tetap ada
+      } else {
+        expect(cupertino, findsNothing);
+        expect(
+          find.ancestor(
+            of: find.byType(_Detail),
+            matching: find.byType(FadeTransition),
+          ),
+          findsWidgets,
+        );
+      }
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+}

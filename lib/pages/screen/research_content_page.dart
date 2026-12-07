@@ -1,10 +1,10 @@
 import 'package:cuan_app/utils/wib_time.dart';
-import 'dart:ui' show ImageFilter;
 import 'package:cuan_app/components/html_content.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/journal_cover.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -29,6 +29,7 @@ class ResearchContentPage extends StatefulWidget {
     this.content, // boleh diisi kalau sudah ada dari caller
     this.isSubscriber = false, // fallback hint; final akses tetap dari API
     this.previewRatio = 0.35, // 35% terlihat
+    this.heroTag, // tag Hero cover dari kartu di halaman Journal
   });
 
   final ResearchItem item;
@@ -37,6 +38,7 @@ class ResearchContentPage extends StatefulWidget {
   final String? content;
   final bool isSubscriber;
   final double previewRatio;
+  final String? heroTag;
 
   @override
   State<ResearchContentPage> createState() => _ResearchContentPageState();
@@ -235,152 +237,53 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
 
     final q = context.watch<QrisProvider>();
 
-    // LOADING
+    // Cover, judul, dan tanggal sudah ada dari list, jadi langsung tampil
+    // (dan jadi tujuan Hero). Yang menunggu API hanya bagian isi.
+    final blur = locked ? 3.0 : 0.0;
+    Widget cover = JournalCover(url: widget.item.cover, blur: blur);
+    if (widget.heroTag != null) {
+      cover = Hero(
+        tag: widget.heroTag!,
+        transitionOnUserGestures: true,
+        flightShuttleBuilder: journalCoverFlight(
+          url: widget.item.cover,
+          toBlur: blur,
+        ),
+        child: cover,
+      );
+    }
+
+    final Widget body;
     if (_loading) {
-      return Scaffold(
-        appBar: AppBar(
-          leading: const BackButton(),
-          title: Text('${widget.index} of ${widget.total}'),
-          centerTitle: true,
-        ),
-        body: const ArticleSkeleton(image: true),
+      body = Semantics(
+        key: const ValueKey('loading'),
+        label: 'Memuat isi',
+        child: const Shimmer(child: ParagraphSkeleton(lines: 8)),
       );
-    }
-
-    // ERROR
-    if (_err != null) {
-      return Scaffold(
-        appBar: AppBar(
-          leading: const BackButton(),
-          title: Text('${widget.index} of ${widget.total}'),
-          centerTitle: true,
-        ),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _err!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: cs.error,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _loadContent,
-                  child: const Text('Coba lagi'),
-                ),
-              ],
+    } else if (_err != null) {
+      body = Padding(
+        key: const ValueKey('error'),
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Column(
+          children: [
+            Text(
+              _err!,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: cs.error, fontWeight: FontWeight.w700),
             ),
-          ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _loadContent,
+              child: const Text('Coba lagi'),
+            ),
+          ],
         ),
       );
-    }
-    // NORMAL
-    return Scaffold(
-      appBar: AppBar(
-        leading: const BackButton(),
-        title: Text('${widget.index} of ${widget.total}'),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.search),
-            tooltip: 'Search',
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
+    } else {
+      body = Column(
+        key: const ValueKey('content'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ===== COVER =====
-          Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: locked ? Border.all(color: cs.primary, width: 1.6) : null,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Stack(
-                children: [
-                  AspectRatio(
-                    aspectRatio: 4 / 3,
-                    child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(
-                        sigmaX: locked ? 3 : 0,
-                        sigmaY: locked ? 3 : 0,
-                      ),
-                      child: Image.network(
-                        widget.item.cover,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  ),
-                  if (locked)
-                    Positioned(
-                      right: 10,
-                      bottom: 10,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: cs.surface.withValues(alpha: .9),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.diamond, size: 16, color: cs.primary),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Premium',
-                              style: TextStyle(
-                                color: cs.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // ===== TITLE =====
-          Text(
-            widget.item.title.toUpperCase(),
-            style: t.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w900,
-              letterSpacing: .2,
-              height: 1.2,
-            ),
-          ),
-          const SizedBox(height: 6),
-
-          // ===== DATE =====
-          Text(
-            _fmtDate(widget.item.publishedAt),
-            style: t.textTheme.bodySmall?.copyWith(
-              color: cs.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 12),
-
           // ===== CONTENT =====
           if (locked)
             HtmlTeaser(html: fullText, clearRatio: widget.previewRatio)
@@ -418,6 +321,129 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
               ),
             ),
           ],
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: const BackButton(),
+        title: Text('${widget.index} of ${widget.total}'),
+        centerTitle: true,
+        actions: [
+          IconButton(
+            onPressed: () {},
+            icon: const Icon(Icons.search),
+            tooltip: 'Search',
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: [
+          // ===== COVER =====
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: locked ? cs.primary : Colors.transparent,
+                width: 1.6,
+              ),
+            ),
+            child: AspectRatio(
+              aspectRatio: 4 / 3,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  cover,
+                  if (locked)
+                    Positioned(
+                      right: 10,
+                      bottom: 10,
+                      child: RouteReveal(
+                        start: .6,
+                        offset: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surface.withValues(alpha: .9),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.diamond, size: 16, color: cs.primary),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Premium',
+                                style: TextStyle(
+                                  color: cs.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // ===== TITLE =====
+          RouteReveal(
+            start: .4,
+            end: .9,
+            child: Text(
+              widget.item.title.toUpperCase(),
+              style: t.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: .2,
+                height: 1.2,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+
+          // ===== DATE =====
+          RouteReveal(
+            start: .5,
+            end: .95,
+            child: Text(
+              _fmtDate(widget.item.publishedAt),
+              style: t.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ===== ISI (skeleton → konten / error) =====
+          RouteReveal(
+            start: .6,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topCenter,
+                children: [...previous, ?current],
+              ),
+              child: body,
+            ),
+          ),
         ],
       ),
     );
