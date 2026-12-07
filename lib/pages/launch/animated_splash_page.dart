@@ -1,6 +1,8 @@
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/styles/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:provider/provider.dart';
 
@@ -49,7 +51,10 @@ class _AnimatedSplashPageState extends State<AnimatedSplashPage>
   }
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // Latar splash selalu gelap, jadi ikon status bar selalu terang.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.overlayFor(Brightness.dark),
+      child: Scaffold(
       backgroundColor: const Color(0xFF121212),
       body: Center(
         child: ScaleTransition(
@@ -57,6 +62,7 @@ class _AnimatedSplashPageState extends State<AnimatedSplashPage>
           child: Image.asset('assets/splash/logo.png', width: 140),
         ),
       ),
+    ),
     );
   }
 

@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:flutter/material.dart';
@@ -124,7 +125,7 @@ class _PaymentLauncherPageState extends State<PaymentLauncherPage> {
             ? const Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(),
+                  CuanSpinner(size: 44),
                   SizedBox(height: 16),
                   Text('Sedang menyiapkan QRIS...'),
                 ],

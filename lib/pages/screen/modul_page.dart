@@ -6,6 +6,8 @@ import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/pages/screen/readme_page.dart';
 import 'package:cuan_app/pages/screen/video_history_page.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
+import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -192,7 +194,7 @@ class _ModulPageState extends State<ModulPage> {
     final loading = vbl.loadingSearch && results.isEmpty;
     final error = vbl.errSearch;
 
-    if (loading) return const Center(child: CircularProgressIndicator());
+    if (loading) return const PosterGridSkeleton();
     if (error != null && results.isEmpty) {
       return Center(
         child: Column(
@@ -234,7 +236,7 @@ class _ModulPageState extends State<ModulPage> {
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(12),
-              child: CircularProgressIndicator(),
+              child: CuanSpinner(),
             ),
           );
         }
@@ -248,7 +250,7 @@ class _ModulPageState extends State<ModulPage> {
     final items = vbl.playlists ?? const <VblPlaylistItem>[];
 
     if (vbl.loadingList && items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const PosterSectionsSkeleton(hero: true, posterHeight: 280);
     }
     if (vbl.errList != null && items.isEmpty) {
       return Center(
@@ -333,11 +335,7 @@ class _ModulPageState extends State<ModulPage> {
                     OutlinedButton(
                       onPressed: () => vbl.loadMorePlaylists(),
                       child: vbl.loadingMoreList
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
+                          ? const CuanSpinner.inline()
                           : const Text('Coba muat lebih banyak'),
                     ),
                   ],
@@ -435,7 +433,7 @@ class _ModulPageState extends State<ModulPage> {
                 child: vbl.loadingMoreList
                     ? const Padding(
                         padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(),
+                        child: CuanSpinner(),
                       )
                     : OutlinedButton(
                         onPressed: () => vbl.loadMorePlaylists(),

@@ -1,4 +1,5 @@
 import 'package:cuan_app/config/api_paths.dart';
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/request/register_request.dart';
 import 'package:cuan_app/data/request/update_me_request.dart';
@@ -59,12 +60,7 @@ class AuthService {
       final res = await _dio.post(ApiPaths.register, data: req.toJson());
       return RegisterResponse.fromJson(res.data as Map<String, dynamic>);
     } on DioException catch (e) {
-      final detail =
-          (e.response?.data is Map &&
-              (e.response!.data as Map).containsKey('detail'))
-          ? e.response!.data['detail']?.toString()
-          : null;
-      throw Exception(detail ?? 'Gagal daftar. Coba lagi');
+      throw Exception(apiDetailMessage(e) ?? 'Gagal daftar. Coba lagi');
     }
   }
 
@@ -101,12 +97,7 @@ class AuthService {
       );
       return CheckAccountResponse.fromJson(res.data as Map<String, dynamic>);
     } on DioException catch (e) {
-      final msg =
-          (e.response?.data is Map &&
-              (e.response!.data as Map).containsKey('detail'))
-          ? e.response!.data['detail']?.toString()
-          : 'Gagal memeriksa akun';
-      throw Exception(msg);
+      throw Exception(apiDetailMessage(e) ?? 'Gagal memeriksa akun');
     }
   }
 }

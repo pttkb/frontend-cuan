@@ -4,6 +4,7 @@ import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/providers/market_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:provider/provider.dart';
@@ -192,7 +193,10 @@ class _MarketPageState extends State<MarketPage> {
                   };
 
                   if (isLoading && current().isEmpty) {
-                    return const Center(child: CircularProgressIndicator());
+                    return const SkeletonList(
+                      label: 'Memuat daftar saham',
+                      item: StockRowSkeleton(),
+                    );
                   }
                   // if (p.loading && current().isEmpty) {
                   //   return const Center(child: CircularProgressIndicator());

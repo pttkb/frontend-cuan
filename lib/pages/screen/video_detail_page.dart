@@ -4,6 +4,7 @@ import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/lesson.dart';
 import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -54,7 +55,24 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
           playlistProgress.completedVideos == playlistProgress.totalVideos;
     }
     if (loading && d == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      // Tombol back tetap ada selagi memuat.
+      return Scaffold(
+        body: Stack(
+          children: [
+            const VideoDetailSkeleton(),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: IconButton.filledTonal(
+                  tooltip: 'Kembali',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     if (error != null && d == null) {
       return Scaffold(

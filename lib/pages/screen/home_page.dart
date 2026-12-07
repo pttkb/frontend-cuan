@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
+import 'package:cuan_app/components/chart_status_view.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
@@ -277,22 +279,19 @@ class _HomePageState extends State<HomePage>
                       final error = p.errIndex;
                       final data = p.ihsgCandles;
 
-                      final useDummy = data.isEmpty;
-
-                      final candles = useDummy
-                          ? makeDummyCandles(60)
-                          : data
-                                .map(
-                                  (c) => Ohlc(
-                                    time: c.ts,
-                                    open: c.open ?? c.close ?? 0,
-                                    high: c.high ?? c.close ?? 0,
-                                    low: c.low ?? c.close ?? 0,
-                                    close: c.close ?? 0,
-                                    volume: (c.volume ?? 0).toDouble(),
-                                  ),
-                                )
-                                .toList();
+                      // Data kosong = tampilkan status, bukan chart karangan.
+                      final candles = data
+                          .map(
+                            (c) => Ohlc(
+                              time: c.ts,
+                              open: c.open ?? c.close ?? 0,
+                              high: c.high ?? c.close ?? 0,
+                              low: c.low ?? c.close ?? 0,
+                              close: c.close ?? 0,
+                              volume: (c.volume ?? 0).toDouble(),
+                            ),
+                          )
+                          .toList();
 
                       if (candles.isNotEmpty && p.ihsgLast != null) {
                         final lastCandle = candles.last;
@@ -385,11 +384,15 @@ class _HomePageState extends State<HomePage>
                                   ),
                                   const Spacer(),
                                   if (loading && !hasData)
-                                    const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                                    const Shimmer(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          SkeletonBox(width: 72, height: 22),
+                                          SizedBox(height: 6),
+                                          SkeletonBox(width: 110, height: 12),
+                                        ],
                                       ),
                                     )
                                   else if (error != null && !hasData)
@@ -399,47 +402,59 @@ class _HomePageState extends State<HomePage>
                                       size: 18,
                                     )
                                   else if (hasData)
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          (p.ihsgLast ?? candles.last.close)
-                                              .toStringAsFixed(0),
-                                          style: t.textTheme.titleMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                                color: isUp
-                                                    ? upColor
-                                                    : downColor,
-                                              ),
-                                        ),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerRight,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
                                           children: [
-                                            Icon(
-                                              isUp
-                                                  ? Icons.arrow_drop_up
-                                                  : Icons.arrow_drop_down,
-                                              color: isUp ? upColor : downColor,
-                                            ),
                                             Text(
-                                              (p.indexInterval == '1D')
-                                                  ? (p.ihsgChangePoint != null
-                                                        ? _fmtIhsgDelta(p)
-                                                        : _deltaText(candles))
-                                                  : _deltaText(candles),
-                                              style: t.textTheme.labelSmall
+                                              (p.ihsgLast ?? candles.last.close)
+                                                  .toStringAsFixed(0),
+                                              style: t.textTheme.titleMedium
                                                   ?.copyWith(
+                                                    fontWeight: FontWeight.w800,
                                                     color: isUp
                                                         ? upColor
                                                         : downColor,
-                                                    fontWeight: FontWeight.w600,
                                                   ),
+                                            ),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  isUp
+                                                      ? Icons.arrow_drop_up
+                                                      : Icons.arrow_drop_down,
+                                                  color: isUp
+                                                      ? upColor
+                                                      : downColor,
+                                                ),
+                                                Text(
+                                                  (p.indexInterval == '1D')
+                                                      ? (p.ihsgChangePoint !=
+                                                                null
+                                                            ? _fmtIhsgDelta(p)
+                                                            : _deltaText(
+                                                                candles,
+                                                              ))
+                                                      : _deltaText(candles),
+                                                  style: t.textTheme.labelSmall
+                                                      ?.copyWith(
+                                                        color: isUp
+                                                            ? upColor
+                                                            : downColor,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                ),
+                                              ],
                                             ),
                                           ],
                                         ),
-                                      ],
+                                      ),
                                     ),
                                 ],
                               ),
@@ -463,36 +478,35 @@ class _HomePageState extends State<HomePage>
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              if (error != null && !hasData)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 24,
+                              if (!hasData)
+                                SizedBox(
+                                  height: 200,
+                                  child: ChartStatusView(
+                                    loading: loading,
+                                    error: error,
+                                    onRetry: () =>
+                                        p.fetchIndexCandles(force: true),
                                   ),
-                                  child: Text(
-                                    error,
-                                    style: t.textTheme.bodySmall?.copyWith(
-                                      color: cs.error,
-                                    ),
+                                )
+                              else
+                                GestureDetector(
+                                  onTap: () => _openTradingViewPage(context),
+                                  child: _IhsgCandleChart(
+                                    candles: candles,
+                                    upColor: upColor,
+                                    downColor: downColor,
+                                    gridColor: cs.outline.withOpacity(.15),
+                                    isUp: isUp,
+                                    baselinePrice: baselinePrice,
+                                    isCandle: _isCandle,
+                                    currentRange: p.indexInterval,
+                                    prevClose:
+                                        (p.ihsgLast != null &&
+                                            p.ihsgChangePoint != null)
+                                        ? (p.ihsgLast! - p.ihsgChangePoint!)
+                                        : null,
                                   ),
                                 ),
-                              GestureDetector(
-                                onTap: () => _openTradingViewPage(context),
-                                child: _IhsgCandleChart(
-                                  candles: candles,
-                                  upColor: upColor,
-                                  downColor: downColor,
-                                  gridColor: cs.outline.withOpacity(.15),
-                                  isUp: isUp,
-                                  baselinePrice: baselinePrice,
-                                  isCandle: _isCandle,
-                                  currentRange: p.indexInterval,
-                                  prevClose:
-                                      (p.ihsgLast != null &&
-                                          p.ihsgChangePoint != null)
-                                      ? (p.ihsgLast! - p.ihsgChangePoint!)
-                                      : null,
-                                ),
-                              ),
                               // else
                               //   GestureDetector(
                               //     onTap: () => _openTradingViewPage(context),
@@ -747,9 +761,13 @@ class _TabList extends StatelessWidget {
     // Cell status (loading / error / empty)
     Widget statusCell() {
       if (loading && items.isEmpty) {
-        return const SizedBox(
-          height: 180,
-          child: Center(child: CircularProgressIndicator()),
+        return Semantics(
+          label: 'Memuat daftar saham',
+          child: Shimmer(
+            child: Column(
+              children: [for (var i = 0; i < 4; i++) const StockRowSkeleton()],
+            ),
+          ),
         );
       }
       if (error != null) {
@@ -841,46 +859,52 @@ class _TabList extends StatelessWidget {
         ),
         trailing: SizedBox(
           width: 110,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (foreign)
-                Text(
-                  formatRupiahCompact(s.netForeignIdr, withSign: true),
-                  style: t.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: (s.netForeignIdr ?? 0) >= 0
-                        ? const Color(0xFF21C07A)
-                        : Colors.red.shade600,
-                  ),
-                ),
-              Text(
-                price > 0 ? price.toStringAsFixed(0) : '-',
-                style: foreign
-                    ? t.labelSmall?.copyWith(
-                        color: cs.onSurface.withOpacity(.7),
-                      )
-                    : t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    pos ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                    color: color,
-                    size: 20,
-                  ),
+          // Huruf sistem besar: kecilkan isi kolom, jangan sampai harga terpotong.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (foreign)
                   Text(
-                    // 👇 4. Masukkan 'chg' dan 'pct' hasil hitungan manual tadi
-                    _fmtDelta(chg, pct),
-                    style: t.labelSmall?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w700,
+                    formatRupiahCompact(s.netForeignIdr, withSign: true),
+                    style: t.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: (s.netForeignIdr ?? 0) >= 0
+                          ? const Color(0xFF21C07A)
+                          : Colors.red.shade600,
                     ),
                   ),
-                ],
-              ),
-            ],
+                Text(
+                  price > 0 ? price.toStringAsFixed(0) : '-',
+                  style: foreign
+                      ? t.labelSmall?.copyWith(
+                          color: cs.onSurface.withOpacity(.7),
+                        )
+                      : t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      pos ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                      color: color,
+                      size: 20,
+                    ),
+                    Text(
+                      // 👇 4. Masukkan 'chg' dan 'pct' hasil hitungan manual tadi
+                      _fmtDelta(chg, pct),
+                      style: t.labelSmall?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         onTap: () async {

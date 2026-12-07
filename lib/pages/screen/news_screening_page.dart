@@ -288,15 +288,6 @@ class _NewsCard extends StatelessWidget {
               key: ValueKey('pilih-${news.key}'),
               value: news.saved || selected,
               onChanged: onToggle == null ? null : (_) => onToggle!(),
-              // Tema app mengisi kotak centang walau belum dipilih; di sini yang kosong harus terlihat kosong
-              fillColor: WidgetStateProperty.resolveWith(
-                (states) => !states.contains(WidgetState.selected)
-                    ? Colors.transparent
-                    : states.contains(WidgetState.disabled)
-                    ? theme.colorScheme.primary.withValues(alpha: .5)
-                    : theme.colorScheme.primary,
-              ),
-              side: BorderSide(color: theme.colorScheme.outline, width: 2),
             ),
             Expanded(
               child: Column(

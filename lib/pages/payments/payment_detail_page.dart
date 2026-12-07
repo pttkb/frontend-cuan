@@ -1,6 +1,7 @@
 // payment_detail_page.dart
 import 'dart:async';
 import 'dart:ui' show FontFeature; // <-- penting utk TextStyle.fontFeatures
+import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/data/model/payment_method.dart';
 import 'package:cuan_app/pages/payments/payment_status_page.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
@@ -29,7 +30,8 @@ class PaymentDetailPage extends StatefulWidget {
   final int amount;
   final String? accountNumber;
   final Duration timeLimit;
-  final String planTitle; // yang dibeli: "Membership" / judul journal (tampil di struk)
+  final String
+  planTitle; // yang dibeli: "Membership" / judul journal (tampil di struk)
   final bool isJournal; // beli satu journal, bukan membership
 
   @override
@@ -41,10 +43,12 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
   Timer? _timer;
   Duration _remain = Duration.zero;
   bool _handledSuccess = false;
+  late final QrisProvider _qrisProvider;
 
   @override
   void initState() {
     super.initState();
+    _qrisProvider = context.read<QrisProvider>();
 
     // Safety: untuk Bank/VA pastikan ada accountNumber
     // assert(
@@ -107,6 +111,8 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    // Halaman ditutup: jangan biarkan cek status QRIS jalan terus di background.
+    _qrisProvider.stopPolling();
     super.dispose();
   }
 
@@ -208,44 +214,85 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
       });
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        leading: const BackButton(),
-        title: Text(widget.method.label),
-        centerTitle: false,
-      ),
-      body: ListView(
-        // + inset bawah: app digambar edge-to-edge (Android 15+), tanpa ini konten paling
-        // bawah ketutup navigation bar HP. Sama seperti payment_status_page.dart.
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          20 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          header,
-          const SizedBox(height: 16),
+    // QR masih menunggu dibayar: tanya dulu sebelum keluar, supaya user yang
+    // sudah transfer tidak menutup halaman sebelum status berhasil muncul.
+    final confirmLeave =
+        isQris &&
+        q.current != null &&
+        !q.paid &&
+        !q.expired &&
+        _remain > Duration.zero;
 
-          if (isQris)
-            _QrisSection(
-              amountText: _rupiah(widget.amount),
-              remainText: _remainText,
-              onPaid: () => context.read<QrisProvider>().refreshOnce(),
-            )
-          else
-            _BankSection(
-              amountText: _rupiah(widget.amount),
-              remainText: _remainText,
-              accountNumber: widget.accountNumber ?? '0000000000',
-              onCopy: _copy,
-              onPayNow: () {
-                // TODO: cek invoice ke server
-              },
-            ),
+    return PopScope(
+      canPop: !confirmLeave,
+      onPopInvokedWithResult: (bool didPop, Object? result) async {
+        if (didPop) return;
+        final leave = await _confirmLeave();
+        if (leave && mounted) Navigator.of(this.context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: const BackButton(),
+          title: Text(widget.method.label),
+          centerTitle: false,
+        ),
+        body: ListView(
+          // + inset bawah: app digambar edge-to-edge (Android 15+), tanpa ini konten paling
+          // bawah ketutup navigation bar HP. Sama seperti payment_status_page.dart.
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            20 + MediaQuery.paddingOf(context).bottom,
+          ),
+          children: [
+            header,
+            const SizedBox(height: 16),
+
+            if (isQris)
+              _QrisSection(
+                amountText: _rupiah(widget.amount),
+                remainText: _remainText,
+                onPaid: () => context.read<QrisProvider>().refreshOnce(),
+              )
+            else
+              _BankSection(
+                amountText: _rupiah(widget.amount),
+                remainText: _remainText,
+                accountNumber: widget.accountNumber ?? '0000000000',
+                onCopy: _copy,
+                onPayNow: () {
+                  // TODO: cek invoice ke server
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmLeave() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari pembayaran?'),
+        content: Text(
+          'QR masih berlaku $_remainText lagi. Kalau kamu sudah membayar, '
+          'tunggu di halaman ini sampai status berhasil muncul.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tetap di sini'),
+          ),
         ],
       ),
     );
+    return ok == true;
   }
 }
 
@@ -302,7 +349,7 @@ class _QrisSection extends StatelessWidget {
             ),
             alignment: Alignment.center,
             child: q.loading
-                ? const CircularProgressIndicator()
+                ? const CuanSpinner(size: 40)
                 : q.expired
                 ? const Padding(
                     padding: EdgeInsets.all(16),

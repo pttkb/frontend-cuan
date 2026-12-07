@@ -2,6 +2,7 @@ import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/lesson.dart';
 import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -43,7 +44,14 @@ class _VideoListPageState extends State<VideoListPage> {
       body: Builder(
         builder: (_) {
           if (loading && d == null) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList(
+              label: 'Memuat video',
+              item: ListTileSkeleton(
+                circle: false,
+                leadingWidth: 112,
+                leadingHeight: 63,
+              ),
+            );
           }
           if (error != null) {
             return Center(

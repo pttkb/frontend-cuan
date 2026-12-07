@@ -20,6 +20,7 @@ import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/components/tv_chart_widget.dart';
@@ -142,6 +143,11 @@ class MyApp extends StatelessWidget {
       themeMode: mode,
       initialRoute: AppRoutes.splash,
       routes: AppRoutes.pages, // settings route bisa const SettingsPage()
+      // Ikon status bar untuk halaman tanpa AppBar; AppBar memakai tema sendiri.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.overlayFor(Theme.of(context).brightness),
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

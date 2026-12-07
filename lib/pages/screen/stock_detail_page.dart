@@ -1,3 +1,4 @@
+import 'package:cuan_app/utils/number_format.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/utils/price_scale.dart';
@@ -10,6 +11,7 @@ import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -78,7 +80,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
   @override
   void dispose() {
-    _detailProvider.stopLive();
+    // Hanya tutup koneksi milik ticker halaman ini (lihat StockDetailProvider.stopLive).
+    _detailProvider.stopLive(symbol: widget.ticker);
     super.dispose();
   }
 
@@ -143,7 +146,11 @@ class _StockDetailPageState extends State<StockDetailPage> {
       length: 3,
       child: Consumer<StockDetailProvider>(
         builder: (_, p, __) {
-          final d = p.detail;
+          // Abaikan data milik ticker lain (provider dipakai bersama).
+          final d =
+              p.detail?.ticker.toUpperCase() == widget.ticker.toUpperCase()
+              ? p.detail
+              : null;
 
           // status naik/turun berdasarkan last vs prevClose (fallback ke prop yang dibawa)
           final last = p.liveLast ?? d?.lastPrice;
@@ -237,8 +244,14 @@ class _StockDetailPageState extends State<StockDetailPage> {
               ),
             ),
 
-            body: p.loading && d == null
-                ? const Center(child: CircularProgressIndicator())
+            // Skeleton juga di frame pertama (loadAll belum jalan) supaya data
+            // ticker sebelumnya tidak sempat tampil.
+            body:
+                d == null &&
+                    (p.loading ||
+                        p.currentTicker?.toUpperCase() !=
+                            widget.ticker.toUpperCase())
+                ? const StockDetailSkeleton()
                 : NestedScrollView(
                     headerSliverBuilder: (context, _) => [
                       SliverToBoxAdapter(
@@ -319,12 +332,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
                                       ),
-                                      child: const SizedBox(
-                                        height: 220,
-                                        child: Center(
-                                          child: CircularProgressIndicator(),
-                                        ),
-                                      ),
+                                      child: const ChartSkeleton(height: 220),
                                     );
                                   }
 
@@ -372,7 +380,10 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
                               if (i == 1) {
                                 // TAB 1 → tetap buka halaman Key Stats terpisah
-                                final keep = controller.index;
+                                // TabBar sudah memindah index ke 1 sebelum onTap dipanggil.
+                                final keep = controller.previousIndex == 1
+                                    ? 0
+                                    : controller.previousIndex;
                                 Future.microtask(
                                   () => controller.animateTo(keep),
                                 );
@@ -383,8 +394,15 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                   arguments: {'ticker': widget.ticker},
                                 );
 
-                                if (res is int) {
-                                  controller.animateTo(res);
+                                if (!context.mounted) return;
+                                // Kembali lewat tombol back sistem → res null:
+                                // tetap di tab sebelumnya, jangan diam di tab kosong.
+                                controller.animateTo(
+                                  res is int && res != 1 && res >= 0 && res < 3
+                                      ? res
+                                      : keep,
+                                );
+                                {
                                   final currentInterval = _intervalForLabel(
                                     _ranges[_rangeIndex],
                                   );
@@ -419,6 +437,9 @@ class _StockDetailPageState extends State<StockDetailPage> {
                       ),
                     ],
                     body: TabBarView(
+                      // Tab Key Statistics dibuka sebagai halaman terpisah, isinya
+                      // di sini kosong; geser kiri-kanan akan mendarat di tab kosong.
+                      physics: const NeverScrollableScrollPhysics(),
                       children: [
                         _SummaryTab(
                           provider: p,
@@ -1177,7 +1198,10 @@ class _BrokerTabState extends State<_BrokerTab> {
                         width: wNum,
                         child: Center(
                           // Angka B.Avg fix warna HIJAU
-                          child: Text(_fmtNum(r.bAvg), style: buyerNumStyle),
+                          child: Text(
+                            formatPriceFull(r.bAvg),
+                            style: buyerNumStyle,
+                          ),
                         ),
                       ),
 
@@ -1208,7 +1232,10 @@ class _BrokerTabState extends State<_BrokerTab> {
                         width: wNum,
                         child: Center(
                           // Angka S.Avg fix warna MERAH
-                          child: Text(_fmtNum(r.sAvg), style: sellerNumStyle),
+                          child: Text(
+                            formatPriceFull(r.sAvg),
+                            style: sellerNumStyle,
+                          ),
                         ),
                       ),
                     ],

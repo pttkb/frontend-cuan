@@ -2,6 +2,7 @@ import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -157,7 +158,10 @@ class _MarketSearchPageState extends State<MarketSearchPage> {
 
   Widget _buildBody(ColorScheme cs, TextTheme t) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList(
+        label: 'Mencari saham',
+        item: ListTileSkeleton(),
+      );
     }
 
     if (_error != null) {

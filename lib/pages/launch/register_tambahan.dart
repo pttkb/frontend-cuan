@@ -334,6 +334,7 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                         decoration: formDecoration(
                           context,
                           label: "Password",
+                          helper: "Minimal 8 karakter",
                           hint: "Enter Password",
                           prefix: Icon(Icons.lock_outline,
                               color: cs.onSurface.withValues(alpha: .7)),
@@ -351,7 +352,7 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           ),
                         ),
                         validator: _v(
-                          [Validators.required('Wajib diisi'), Validators.minLength(6, 'Password')],
+                          [Validators.required('Wajib diisi'), Validators.minLength(8, 'Password')],
                         ),
                       ),
                     ),

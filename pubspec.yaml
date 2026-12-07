@@ -81,11 +81,7 @@ flutter:
     - assets/readme/
     - assets/icon/
     - assets/splash/logo.png
-    - assets/splash/branding.png
-    - assets/splash/logo_dark.png
-    - assets/splash/branding_dark.png
     - assets/splash/logo_android12.png
-    - assets/splash/branding_android12.png
     - assets/charts/
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

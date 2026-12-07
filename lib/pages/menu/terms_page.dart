@@ -1,4 +1,5 @@
 // lib/pages/menu/terms_page.dart
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
@@ -32,7 +33,7 @@ class TermsPage extends StatelessWidget {
               Future.microtask(() => p.fetchTerms());
             }
             if (p.loadingTerms && p.termsMd == null) {
-              return const Center(child: CircularProgressIndicator());
+              return const ArticleSkeleton();
             }
             if (p.termsError != null) {
               return ListView(

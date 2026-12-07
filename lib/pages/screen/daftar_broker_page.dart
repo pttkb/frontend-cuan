@@ -1,4 +1,5 @@
 import 'package:cuan_app/data/services/stocks_service.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -136,7 +137,11 @@ class _DaftarBrokerPageState extends State<DaftarBrokerPage> {
         future: _futureBrokers,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const SkeletonList(
+              label: 'Memuat daftar broker',
+              count: 12,
+              item: ListTileSkeleton(showLeading: false),
+            );
           }
           if (snap.hasError) {
             return Center(

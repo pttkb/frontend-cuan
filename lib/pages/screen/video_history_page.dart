@@ -1,3 +1,5 @@
+import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
@@ -42,7 +44,14 @@ class _VideoHistoryPageState extends State<VideoHistoryPage> {
         centerTitle: false,
       ),
       body: loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const SkeletonList(
+              label: 'Memuat riwayat',
+              item: ListTileSkeleton(
+                circle: false,
+                leadingWidth: 112,
+                leadingHeight: 63,
+              ),
+            )
           : err != null
               ? Center(
                   child: Column(
@@ -76,7 +85,7 @@ class _VideoHistoryPageState extends State<VideoHistoryPage> {
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: p.loadingHistory
-                                  ? const CircularProgressIndicator()
+                                  ? const CuanSpinner()
                                   : OutlinedButton(
                                       onPressed: () => p.loadMoreHistory(limit: 30),
                                       child: const Text('Muat lebih banyak'),

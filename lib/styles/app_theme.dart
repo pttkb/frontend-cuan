@@ -1,5 +1,6 @@
 // lib/styles/app_theme.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_colors.dart';
 
 class AppTheme {
@@ -32,6 +33,13 @@ class AppTheme {
     surface: AppColors.secondary, // panel/card
     onSurface: AppColors.font1,
   );
+  /// Ikon status bar: gelap di tema terang, terang di tema gelap.
+  static SystemUiOverlayStyle overlayFor(Brightness brightness) =>
+      (brightness == Brightness.light
+              ? SystemUiOverlayStyle.dark
+              : SystemUiOverlayStyle.light)
+          .copyWith(statusBarColor: Colors.transparent);
+
   static ThemeData get light => _base(light: true).copyWith(
     colorScheme: _lightScheme,
     scaffoldBackgroundColor: _lightScheme.background,
@@ -40,6 +48,9 @@ class AppTheme {
       foregroundColor: _lightScheme.onBackground,
       elevation: 0,
       centerTitle: true,
+      // Banyak AppBar memakai latar transparan; tanpa ini ikon status bar
+      // ditebak dari warna transparan (dianggap gelap) jadi putih di mode terang.
+      systemOverlayStyle: AppTheme.overlayFor(_lightScheme.brightness),
     ),
     // Tambahan:
     iconTheme: IconThemeData(color: _lightScheme.onBackground),
@@ -86,7 +97,15 @@ class AppTheme {
       type: BottomNavigationBarType.fixed,
     ),
     checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStatePropertyAll(_lightScheme.primary),
+      // Hanya terisi saat dicentang; kotak kosong tampil sebagai garis.
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => !s.contains(WidgetState.selected)
+            ? Colors.transparent
+            : s.contains(WidgetState.disabled)
+            ? _lightScheme.primary.withOpacity(0.5)
+            : _lightScheme.primary,
+      ),
+      side: BorderSide(color: _lightScheme.onSurface.withOpacity(0.6), width: 2),
       checkColor: WidgetStatePropertyAll(_lightScheme.onPrimary),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
     ),
@@ -125,6 +144,9 @@ class AppTheme {
       foregroundColor: _darkScheme.onBackground,
       elevation: 0,
       centerTitle: true,
+      // Banyak AppBar memakai latar transparan; tanpa ini ikon status bar
+      // ditebak dari warna transparan (dianggap gelap) jadi putih di mode terang.
+      systemOverlayStyle: AppTheme.overlayFor(_darkScheme.brightness),
     ),
     iconTheme: IconThemeData(color: _darkScheme.onBackground),
     listTileTheme: ListTileThemeData(
@@ -170,7 +192,15 @@ class AppTheme {
       type: BottomNavigationBarType.fixed,
     ),
     checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStatePropertyAll(_darkScheme.primary),
+      // Hanya terisi saat dicentang; kotak kosong tampil sebagai garis.
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => !s.contains(WidgetState.selected)
+            ? Colors.transparent
+            : s.contains(WidgetState.disabled)
+            ? _darkScheme.primary.withOpacity(0.5)
+            : _darkScheme.primary,
+      ),
+      side: BorderSide(color: _darkScheme.onSurface.withOpacity(0.6), width: 2),
       checkColor: WidgetStatePropertyAll(_darkScheme.onPrimary),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
     ),

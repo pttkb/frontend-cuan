@@ -1,4 +1,5 @@
 import 'package:cuan_app/providers/info_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -29,7 +30,7 @@ class AboutUsPage extends StatelessWidget {
         ),
       ),
       body: p.loadingAbout
-          ? const Center(child: CircularProgressIndicator())
+          ? const ArticleSkeleton(paragraphs: 3)
           : p.aboutError != null
           ? Center(child: Text(p.aboutError!))
           : p.about == null

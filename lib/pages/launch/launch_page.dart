@@ -222,8 +222,6 @@ class SplashOverlay {
 
   static void show(BuildContext context, {bool dismissible = false}) {
     if (_entry != null) return;
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
 
     _entry = OverlayEntry(
       builder: (_) => Stack(
@@ -237,9 +235,7 @@ class SplashOverlay {
           Positioned.fill(
             child: Center(
               child: Image.asset(
-                isDark
-                    ? 'assets/splash/logo_dark.png'
-                    : 'assets/splash/logo.png',
+                'assets/splash/logo.png',
                 width: 180,
                 fit: BoxFit.contain,
               ),

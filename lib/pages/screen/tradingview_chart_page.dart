@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:cuan_app/components/chart_indicators_legend.dart';
+import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/chart_timeframe_sheet.dart';
 import 'package:cuan_app/components/drawing_tools.dart';
 import 'package:cuan_app/components/indicator_settings_sheet.dart';
@@ -11,8 +12,7 @@ import 'package:cuan_app/controllers/chart_indicators_controller.dart';
 import 'package:cuan_app/data/model/active_chart_indicator.dart';
 import 'package:cuan_app/data/model/chart_timeframe.dart';
 import 'package:flutter/material.dart';
-import 'home_page.dart'
-    show Ohlc, makeDummyCandles; // reuse model & helper yg udah ada
+import 'home_page.dart' show Ohlc; // reuse model yg udah ada
 
 /// Halaman chart ala TradingView untuk saham maupun IHSG; perbedaannya hanya di [source].
 class TradingViewChartPage extends StatefulWidget {
@@ -121,11 +121,9 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
         builder: (BuildContext context, _) {
           final List<Ohlc> payloadCandles =
               source.payload?.candles ?? const <Ohlc>[];
-          final List<Ohlc> candles = payloadCandles.isNotEmpty
-              ? payloadCandles
-              : makeDummyCandles(60);
+          final List<Ohlc> candles = payloadCandles;
           final double? liveLast = source.liveLast;
-          final Ohlc? liveBar = liveLast == null
+          final Ohlc? liveBar = liveLast == null || candles.isEmpty
               ? null
               : Ohlc(
                   time: candles.last.time,
@@ -149,7 +147,8 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                   builder: (BuildContext context, CrosshairBar? crosshair, _) =>
                       _Legend(
                         crosshair: crosshair,
-                        fallback: liveBar ?? candles.last,
+                        fallback:
+                            liveBar ?? (candles.isEmpty ? null : candles.last),
                         precision: chartPricePrecisionFor(source.symbol),
                       ),
                 ),
@@ -311,6 +310,19 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                       onIndicatorValues: (IndicatorPlotValues values) =>
                           _indicators.plotValues.value = values,
                     ),
+
+                    // Belum ada candle: tampilkan status, jangan chart karangan.
+                    if (candles.isEmpty)
+                      Positioned.fill(
+                        child: ColoredBox(
+                          color: t.scaffoldBackgroundColor,
+                          child: ChartStatusView(
+                            loading: source.loading,
+                            error: source.error,
+                            onRetry: source.fetchCandles,
+                          ),
+                        ),
+                      ),
 
                     // Tap-outside detector saat ada indikator legend yang sedang terseleksi
                     if (!_isChartModalOpen && _indicators.selectedId != null)

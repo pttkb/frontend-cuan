@@ -3,6 +3,8 @@ import 'package:cuan_app/data/model/chat_models.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/chat_provider.dart';
 import 'package:cuan_app/utils/chat_markdown.dart';
+import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:intl/intl.dart';
@@ -90,9 +92,10 @@ class _AiChatPageState extends State<AiChatPage> {
           }
           final items = snapshot.data;
           if (items == null) {
-            return const SizedBox(
-              height: 160,
-              child: Center(child: CircularProgressIndicator()),
+            return const SkeletonList(
+              label: 'Memuat riwayat chat',
+              count: 4,
+              item: ListTileSkeleton(showLeading: false),
             );
           }
           if (items.isEmpty) return const _SheetText('Belum ada percakapan.');
@@ -231,7 +234,7 @@ class _EmptyChat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Center(child: CircularProgressIndicator());
+    if (loading) return const ChatSkeleton();
     final theme = Theme.of(context);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
@@ -384,11 +387,7 @@ class _TurnView extends StatelessWidget {
           if (turn.isRunning)
             const Row(
               children: [
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+                CuanSpinner.inline(),
                 SizedBox(width: 10),
                 Expanded(child: Text('Mencari data dan menyusun jawaban…')),
               ],

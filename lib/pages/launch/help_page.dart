@@ -1,4 +1,5 @@
 // lib/pages/menu/help_page.dart (contoh ringkas)
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/providers/info_provider.dart';
@@ -16,7 +17,11 @@ class HelpPage extends StatelessWidget {
 
     Widget body() {
       if (p.loadingFaq && p.faq == null) {
-        return const Center(child: CircularProgressIndicator());
+        return const SkeletonList(
+          label: 'Memuat FAQ',
+          padding: EdgeInsets.only(top: 8),
+          item: ListTileSkeleton(showLeading: false),
+        );
       }
       
       if (p.faqError != null) {

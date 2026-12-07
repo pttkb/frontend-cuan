@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/config/app_routes.dart';
@@ -191,7 +192,7 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
           if (_loading)
             Container(
               color: Colors.black.withOpacity(0.1),
-              child: const Center(child: CircularProgressIndicator()),
+              child: const Center(child: CuanSpinner(size: 40)),
             ),
         ],
       ),

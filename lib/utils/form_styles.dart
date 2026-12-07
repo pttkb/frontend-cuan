@@ -9,6 +9,7 @@ InputDecoration formDecoration(
   String? hint,
   Widget? prefix,
   Widget? suffix,
+  String? helper, // keterangan tetap di bawah isian, mis. "Minimal 8 karakter"
   bool? filledOverride, // kalau mau paksa filled = true/false
 }) {
   final theme = Theme.of(context);
@@ -19,6 +20,8 @@ InputDecoration formDecoration(
   return InputDecoration(
     labelText: label,
     hintText: hint ?? label,
+    helperText: helper,
+    errorMaxLines: 3,
     filled: filled,
     fillColor: filled ? Colors.white : null,
     contentPadding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),

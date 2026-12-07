@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/auth_switch_link.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -698,6 +699,12 @@ class _RegisterPageState extends State<RegisterPage> {
                 shadow: true,
               ),
 
+            const SizedBox(height: 12),
+            AuthSwitchLink(
+              question: 'Sudah punya akun?',
+              action: 'Masuk',
+              routeName: AppRoutes.login,
+            ),
             const SizedBox(height: 24),
           ],
         ),

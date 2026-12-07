@@ -1,6 +1,8 @@
+import 'package:cuan_app/utils/number_format.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -441,17 +443,13 @@ class _TableSkeleton extends StatelessWidget {
   const _TableSkeleton();
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-      itemCount: 10,
-      itemBuilder: (_, i) => Container(
-        height: 56,
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
+    return const SkeletonList(
+      label: 'Memuat data broker',
+      count: 10,
+      padding: EdgeInsets.fromLTRB(12, 12, 12, 20),
+      item: Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: SkeletonBox(height: 56, radius: 12),
       ),
     );
   }
@@ -767,7 +765,7 @@ class _BrokerSummaryTable extends StatelessWidget {
                           width: wNum,
                           child: Center(
                             child: Text(
-                              format(rows[i].bAvg),
+                              formatPriceFull(rows[i].bAvg),
                               style: buyerNumStyle,
                             ),
                           ),
@@ -809,7 +807,7 @@ class _BrokerSummaryTable extends StatelessWidget {
                           child: Align(
                             alignment: Alignment.centerRight,
                             child: Text(
-                              format(rows[i].sAvg),
+                              formatPriceFull(rows[i].sAvg),
                               style: sellerStyle,
                             ),
                           ),

@@ -35,11 +35,44 @@ class StockDetailProvider extends ChangeNotifier {
   String? _tvTicker;
   final ChartPayloadCache _tvCache = ChartPayloadCache();
 
+  /// Ticker yang terakhir diminta. Provider ini dipakai bersama oleh semua
+  /// halaman detail, jadi data milik ticker lain harus dibuang (lihat [loadAll]).
+  String? _ticker;
+  String? get currentTicker => _ticker;
+
+  // Naik setiap ada request baru; respons dengan nomor lama dibuang supaya
+  // respons yang datang terlambat tidak menimpa data yang lebih baru.
+  int _loadSeq = 0;
+  int _candleSeq = 0;
+
+  static bool _sameTicker(String? a, String? b) =>
+      a != null && b != null && a.toUpperCase() == b.toUpperCase();
+
+  /// Muat detail, fundamental, dan (kecuali [withCandles] false) candle chart inline.
+  ///
+  /// [withCandles] false dipakai halaman Key Statistics supaya candle yang sedang
+  /// tampil di halaman detail (mis. timeframe 1D) tidak tertimpa candle bawaan 1m.
   Future<void> loadAll(
     String ticker, {
     String candleInterval = '1m',
     int candleLimit = 300,
+    bool withCandles = true,
   }) async {
+    final seq = ++_loadSeq;
+    if (withCandles) _candleSeq++;
+
+    if (!_sameTicker(_ticker, ticker)) {
+      // Ticker berganti: jangan biarkan nama, harga, chart ticker lama tampil
+      // di bawah ticker baru selama loading (atau selamanya kalau gagal).
+      detail = null;
+      candles = const [];
+      latest = null;
+      dividends = const [];
+      ratios = const [];
+      earningsMatrix = [];
+    }
+    _ticker = ticker;
+
     loading = true;
     error = null;
     notifyListeners();
@@ -53,11 +86,13 @@ class StockDetailProvider extends ChangeNotifier {
     try {
       final futures = await Future.wait([
         api.getDetail(ticker), // futures[0] (StockDetail)
-        api.getCandles(
-          ticker,
-          interval: candleInterval,
-          limit: candleLimit,
-        ), // futures[1] (List<CandleItem>)
+        withCandles
+            ? api.getCandles(
+                ticker,
+                interval: candleInterval,
+                limit: candleLimit,
+              )
+            : Future.value(candles), // futures[1] (List<CandleItem>)
         // futures[2] (KeyStatsLatest?): error (mis. 404) jadi null. catchError((_) => null)
         // langsung di Future<KeyStatsLatest> akan melempar TypeError & menggagalkan Future.wait.
         api
@@ -76,6 +111,7 @@ class StockDetailProvider extends ChangeNotifier {
             .catchError((_) => <RatioItem>[]), // futures[4] (List<RatioItem>)
         api.getEarningsMatrix(ticker).catchError((_) => []),
       ]);
+      if (seq != _loadSeq) return; // sudah ada permintaan yang lebih baru
 
       detail = futures[0] as StockDetail;
       candles = futures[1] as List<CandleItem>;
@@ -88,32 +124,43 @@ class StockDetailProvider extends ChangeNotifier {
       ratios = futures[4] as List<RatioItem>;
       earningsMatrix = futures[5] as List<dynamic>;
     } catch (e) {
+      if (seq != _loadSeq) return;
       error = e.toString();
       debugPrint("Error loadAll: $e");
     } finally {
-      loading = false;
-      notifyListeners();
+      if (seq == _loadSeq) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> fetchCandles(String interval, {int limit = 300}) async {
-    if (detail == null) return; // Pastikan ticker sudah di-load
+    // Pakai ticker yang terakhir diminta, bukan detail!.ticker: detail bisa masih
+    // milik ticker sebelumnya kalau timeframe diganti sebelum loadAll selesai.
+    final ticker = _ticker;
+    if (ticker == null) return;
+    final seq = ++_candleSeq;
 
-    loading = true; // Opsional: kasih animasi loading pas chart ganti
+    loading = true;
     notifyListeners();
 
     try {
-      // Panggil API lewat service lu
-      candles = await api.getCandles(
-        detail!.ticker,
+      final result = await api.getCandles(
+        ticker,
         interval: interval,
         limit: limit,
       );
+      if (seq != _candleSeq || !_sameTicker(ticker, _ticker)) return;
+      candles = result;
     } catch (e) {
+      if (seq != _candleSeq) return;
       error = e.toString();
     } finally {
-      loading = false;
-      notifyListeners();
+      if (seq == _candleSeq) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -227,7 +274,11 @@ class StockDetailProvider extends ChangeNotifier {
     });
   }
 
-  void stopLive() {
+  /// Tutup koneksi live. Kalau [symbol] diisi, hanya ditutup bila koneksi yang
+  /// sedang jalan memang milik simbol itu: halaman detail lama bisa di-dispose
+  /// setelah halaman detail baru sudah membuka koneksinya sendiri.
+  void stopLive({String? symbol}) {
+    if (symbol != null && !_sameTicker(symbol.trim(), _wsSymbol)) return;
     _wsSub?.cancel();
     _wsSub = null;
     _ws?.close();

@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:provider/provider.dart';
@@ -26,7 +27,7 @@ class _SplashPageState extends State<SplashPage> {
   Widget build(BuildContext context) {
     // kalau mau, tampilkan animasi/logo custom sambil bootstrap
     return const Scaffold(
-      body: Center(child: CircularProgressIndicator()),
+      body: Center(child: CuanSpinner(size: 40)),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/data/request/register_request.dart';
 import 'package:cuan_app/data/request/update_me_request.dart';
 import 'package:cuan_app/data/response/me_response.dart';
@@ -187,8 +188,14 @@ class AuthProvider extends ChangeNotifier {
 
       resetRegisterDraft(); // bereskan draft
       return null; // sukses
+    } on DioException catch (e) {
+      // Mis. auto-login gagal: jangan tampilkan "DioException [...]" mentah.
+      return apiDetailMessage(e) ?? 'Gagal terhubung ke server. Coba lagi.';
     } catch (e) {
-      return e.toString().replaceFirst('Exception: ', '');
+      final msg = e.toString();
+      return msg.startsWith('Exception: ')
+          ? msg.substring('Exception: '.length)
+          : 'Gagal daftar. Coba lagi.';
     } finally {
       _loading = false;
       notifyListeners();

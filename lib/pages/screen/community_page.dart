@@ -207,7 +207,7 @@ class _CommunityPageState extends State<CommunityPage> {
 
           // Deskripsi
           Text(
-            'Mau dapat info dan materi terbaru secara lebih cepat? 🪙\nJoin komunitas resmi sekarang, cukup Rp.[Nominal]!',
+            'Mau dapat info dan materi terbaru secara lebih cepat? 🪙\nJoin komunitas resmi sekarang!',
             textAlign: TextAlign.center,
             style: t.textTheme.titleMedium?.copyWith(
               color: cs.onSurface,
@@ -248,9 +248,10 @@ class _CommunityPageState extends State<CommunityPage> {
                   ),
                 );
                 if (!mounted) return;
-                if (paid == true) {
-                  await context.read<AuthProvider>().refreshMe();
-                }
+                // Selalu cek ulang status member: user bisa saja sudah bayar
+                // lalu keluar lewat tombol back sebelum status berhasil muncul.
+                await context.read<AuthProvider>().refreshMe();
+                if (paid != true) return;
               },
             ),
         ],

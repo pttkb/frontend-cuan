@@ -2,6 +2,7 @@ import 'package:cuan_app/utils/wib_time.dart';
 import 'package:cuan_app/utils/currency.dart';
 import 'package:cuan_app/pages/screen/research_content_page.dart';
 import 'package:cuan_app/providers/journals_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -125,7 +126,7 @@ class _ResearchPageState extends State<ResearchPage> {
     if (loading && list.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: Text('Research & Reading Corner')),
-        body: Center(child: CircularProgressIndicator()),
+        body: const PosterSectionsSkeleton(searchBar: true),
       );
     }
     if (err != null && list.isEmpty) {

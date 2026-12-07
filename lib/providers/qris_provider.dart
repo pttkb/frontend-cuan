@@ -146,6 +146,21 @@ class QrisProvider extends ChangeNotifier {
     }
   }
 
+  /// Lupakan checkout terakhir (dipanggil saat logout) supaya akun berikutnya
+  /// tidak melihat QR atau status milik akun sebelumnya.
+  void reset() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _querying = false;
+    current = null;
+    loading = false;
+    error = null;
+    paid = false;
+    expired = false;
+    statusText = 'Menunggu pembayaran...';
+    notifyListeners();
+  }
+
   Future<void> stopPolling() async {
     _pollTimer?.cancel();
     _pollTimer = null;

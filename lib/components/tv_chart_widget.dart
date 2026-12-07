@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../controllers/chart_drawings_controller.dart';
-import '../pages/screen/home_page.dart' show Ohlc, makeDummyCandles;
+import '../pages/screen/home_page.dart' show Ohlc;
 import '../data/model/chart_payload.dart';
 import '../data/model/active_chart_indicator.dart';
 import '../utils/css_color.dart';
@@ -346,9 +346,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
     final List<Ohlc> payloadCandles = widget.payload?.candles ?? const <Ohlc>[];
     final List<Ohlc> candles = payloadCandles.isNotEmpty
         ? payloadCandles
-        : widget.candles.isNotEmpty
-        ? widget.candles
-        : makeDummyCandles(60);
+        : widget.candles; // kosong = chart kosong, bukan data karangan
     return 'setData(${jsonEncode(candles.map(_barJson).toList())});';
   }
 

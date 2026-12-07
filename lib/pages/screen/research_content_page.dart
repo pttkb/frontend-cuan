@@ -3,6 +3,8 @@ import 'dart:ui' show ImageFilter;
 import 'package:cuan_app/components/html_content.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
+import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -241,7 +243,7 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
           title: Text('${widget.index} of ${widget.total}'),
           centerTitle: true,
         ),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const ArticleSkeleton(image: true),
       );
     }
 
@@ -399,11 +401,7 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
                 child: FilledButton(
                   onPressed: q.loading ? null : _buyJournal,
                   child: q.loading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const CuanSpinner.inline(size: 18)
                       : Text('Beli Journal Ini – ${_rupiah(_priceIdr!)}'),
                 ),
               ),

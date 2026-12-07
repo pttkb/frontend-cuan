@@ -1,6 +1,7 @@
 import 'package:cuan_app/utils/number_format.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -182,7 +183,11 @@ class _KeyStatisticsPageState extends State<KeyStatisticsPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<StockDetailProvider>().loadAll(widget.ticker);
+      // Tanpa candle: jangan timpa chart halaman detail (mis. 1D) dengan 1m.
+      context.read<StockDetailProvider>().loadAll(
+        widget.ticker,
+        withCandles: false,
+      );
     });
   }
 
@@ -257,9 +262,9 @@ class _KeyStatisticsPageState extends State<KeyStatisticsPage> {
           ),
         ),
         body: p.loading && latest == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const _KeyStatsSkeleton()
             : RefreshIndicator(
-                onRefresh: () => p.loadAll(widget.ticker),
+                onRefresh: () => p.loadAll(widget.ticker, withCandles: false),
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: EdgeInsets.fromLTRB(
@@ -529,4 +534,31 @@ class _KeyStatisticsPageState extends State<KeyStatisticsPage> {
       ),
     );
   }
+}
+
+/// Placeholder Key Statistics: judul seksi dan baris tabel.
+class _KeyStatsSkeleton extends StatelessWidget {
+  const _KeyStatsSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Memuat Key Statistics',
+    child: Shimmer(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+        children: [
+          for (var section = 0; section < 2; section++) ...[
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: SkeletonBox(width: 180, height: 18),
+            ),
+            const SizedBox(height: 16),
+            for (var i = 0; i < 6; i++) const KeyValueSkeleton(),
+            const SizedBox(height: 24),
+          ],
+        ],
+      ),
+    ),
+  );
 }

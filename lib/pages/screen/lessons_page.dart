@@ -6,6 +6,8 @@ import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/pages/payments/premium_agreement_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
+import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -285,7 +287,7 @@ class _LessonsPageState extends State<LessonsPage> {
         centerTitle: false,
       ),
       body: loading && vd == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const VideoDetailSkeleton()
           : p.videoLocked
           ? _MemberOnlyView(onJoin: _becomeMember)
           : error != null && vd == null
@@ -324,7 +326,7 @@ class _LessonsPageState extends State<LessonsPage> {
                             child: Container(
                               color: Colors.black12,
                               child: const Center(
-                                child: CircularProgressIndicator(),
+                                child: CuanSpinner(size: 40),
                               ),
                             ),
                           ),

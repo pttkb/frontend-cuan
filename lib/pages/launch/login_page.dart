@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/auth_switch_link.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/config/app_routes.dart';
@@ -120,10 +121,16 @@ class _LoginPageState extends State<LoginPage> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: cs.onBackground),
-          onPressed: () => Navigator.pop(context),
-        ),
+        // Back hanya kalau ada halaman sebelumnya; kalau Login jadi halaman
+        // pertama (mis. sesi habis), pop akan menyisakan layar hitam.
+        automaticallyImplyLeading: false,
+        leading: Navigator.canPop(context)
+            ? IconButton(
+                tooltip: 'Kembali',
+                icon: Icon(Icons.arrow_back, color: cs.onBackground),
+                onPressed: () => Navigator.maybePop(context),
+              )
+            : null,
       ),
 
       body: SingleChildScrollView(
@@ -281,6 +288,12 @@ class _LoginPageState extends State<LoginPage> {
                 shadow: true,
               ),
 
+            const SizedBox(height: 12),
+            AuthSwitchLink(
+              question: 'Belum punya akun?',
+              action: 'Daftar',
+              routeName: AppRoutes.register,
+            ),
             const SizedBox(height: 24),
           ],
         ),

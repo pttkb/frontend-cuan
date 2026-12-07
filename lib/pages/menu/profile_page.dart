@@ -4,6 +4,8 @@ import 'package:cuan_app/components/gradient_button.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/request/update_me_request.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/providers/qris_provider.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -37,7 +39,9 @@ class _ProfilePageState extends State<ProfilePage> {
   void _logout() async {
     await context.read<AuthProvider>().logout();
     if (!mounted) return;
-    Navigator.pushNamedAndRemoveUntil(context, AppRoutes.login, (_) => false);
+    context.read<QrisProvider>().reset();
+    // Sama dengan logout dari Pengaturan: kembali ke Launch, bukan Login.
+    Navigator.pushNamedAndRemoveUntil(context, AppRoutes.launch, (_) => false);
   }
 
   void showLogoutSheet(BuildContext context, {VoidCallback? onConfirm}) {
@@ -153,7 +157,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return Scaffold(
       appBar: AppBar(leading: const BackButton(), title: const Text('Profil')),
       body: auth.loading && me == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const ProfileSkeleton()
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
               children: [

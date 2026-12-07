@@ -1,6 +1,8 @@
+import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/default_avatar.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/styles/theme_controller.dart';
@@ -111,14 +113,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     if (auth.loading) ...[
                       const SizedBox(width: 8),
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: cs.primary,
-                        ),
-                      ),
+                      const CuanSpinner.inline(size: 14),
                     ],
                   ],
                 ),
@@ -256,6 +251,7 @@ class _SettingsPageState extends State<SettingsPage> {
               await context.read<AuthProvider>().logout();
 
               if (!context.mounted) return;
+              context.read<QrisProvider>().reset();
 
               // 2) Kembali ke halaman awal & hapus semua history
               Navigator.of(context).pushNamedAndRemoveUntil(

@@ -19,6 +19,10 @@ abstract class ChartDataSource<P extends ChangeNotifier> implements Listenable {
   /// Harga live terakhir dari WebSocket; null kalau belum ada.
   double? get liveLast;
 
+  /// Status muat candle chart layar penuh (untuk tampilan loading/gagal).
+  bool get loading;
+  String? get error;
+
   Future<void> fetchCandles();
   Future<void> setTimeframe(ChartTimeframe timeframe);
 
@@ -48,6 +52,12 @@ class StockChartDataSource extends ChartDataSource<StockDetailProvider> {
   double? get liveLast => provider.liveLast;
 
   @override
+  bool get loading => provider.loadingTv;
+
+  @override
+  String? get error => provider.errTv;
+
+  @override
   Future<void> fetchCandles() => provider.fetchTvCandles(ticker);
 
   @override
@@ -69,6 +79,12 @@ class IhsgChartDataSource extends ChartDataSource<StocksProvider> {
 
   @override
   double? get liveLast => provider.ihsgLast;
+
+  @override
+  bool get loading => provider.loadingTv;
+
+  @override
+  String? get error => provider.errTv;
 
   @override
   Future<void> fetchCandles() => provider.fetchTvCandles();
