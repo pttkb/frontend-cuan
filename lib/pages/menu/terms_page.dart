@@ -1,5 +1,6 @@
 // lib/pages/menu/terms_page.dart
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
@@ -24,7 +25,7 @@ class TermsPage extends StatelessWidget {
           ),
         ),
       ),
-      body: RefreshIndicator(
+      body: CuanRefresh(
         onRefresh: () => context.read<InfoProvider>().fetchTerms(force: true),
         child: Consumer<InfoProvider>(
           builder: (_, p, __) {

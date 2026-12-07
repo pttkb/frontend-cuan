@@ -3,6 +3,7 @@ import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -156,7 +157,7 @@ class _BrokerInfoPageState extends State<BrokerInfoPage> {
             // final detail = data.detail;
             final brokerCat = data.brokerCategory;
 
-            return RefreshIndicator(
+            return CuanRefresh(
               onRefresh: _refresh,
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),

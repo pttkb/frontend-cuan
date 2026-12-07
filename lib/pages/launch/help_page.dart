@@ -1,5 +1,6 @@
 // lib/pages/menu/help_page.dart (contoh ringkas)
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/providers/info_provider.dart';
@@ -127,7 +128,7 @@ class HelpPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Bantuan / FAQ')),
-      body: RefreshIndicator(
+      body: CuanRefresh(
         onRefresh: () => p.fetchFaq(force: true),
         child: body(),
       ),

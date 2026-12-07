@@ -1,5 +1,6 @@
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
@@ -68,7 +69,7 @@ class _VideoHistoryPageState extends State<VideoHistoryPage> {
                 )
               : items.isEmpty
                   ? const Center(child: Text('Belum ada riwayat video'))
-                  : RefreshIndicator(
+                  : CuanRefresh(
                       onRefresh: _onRefresh,
                       child: ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),

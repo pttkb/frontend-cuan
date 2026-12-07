@@ -2,6 +2,7 @@ import 'package:cuan_app/utils/number_format.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -263,7 +264,7 @@ class _KeyStatisticsPageState extends State<KeyStatisticsPage> {
         ),
         body: p.loading && latest == null
             ? const _KeyStatsSkeleton()
-            : RefreshIndicator(
+            : CuanRefresh(
                 onRefresh: () => p.loadAll(widget.ticker, withCandles: false),
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),

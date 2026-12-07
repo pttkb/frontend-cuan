@@ -14,6 +14,7 @@ import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/idx_session.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -929,7 +930,7 @@ class _TabList extends StatelessWidget {
       );
     }
 
-    return RefreshIndicator(
+    return CuanRefresh(
       onRefresh: onRefresh,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),

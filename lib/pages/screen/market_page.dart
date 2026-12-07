@@ -5,6 +5,7 @@ import 'package:cuan_app/providers/market_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:provider/provider.dart';
@@ -224,7 +225,7 @@ class _MarketPageState extends State<MarketPage> {
                   //   );
                   // }
 
-                  return RefreshIndicator(
+                  return CuanRefresh(
                     // onRefresh: () => context.read<MarketProvider>().refreshOne(
                     //   _segIndex == 0
                     //       ? 'gainers'
