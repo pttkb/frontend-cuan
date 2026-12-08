@@ -9,6 +9,7 @@ import 'package:cuan_app/pages/payments/payment_status_page.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/utils/currency.dart';
+import 'package:cuan_app/utils/qr_export.dart';
 import 'package:cuan_app/utils/wib_time.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -492,6 +493,27 @@ class _QrisSection extends StatelessWidget {
             ],
           ),
         ),
+        // Simpan / Bagikan: untuk membayar dari HP yang sama.
+        AnimatedSize(
+          duration: reduce ? Duration.zero : const Duration(milliseconds: 200),
+          child: active
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: enter(
+                    2,
+                    _QrActions(
+                      data: cur.qrContent,
+                      title: planTitle,
+                      amount: amountText,
+                      invoice: invoice,
+                      until: expiresAt == null
+                          ? null
+                          : 'Bayar sebelum ${formatWibClock(expiresAt)}',
+                    ),
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
         const SizedBox(height: 16),
 
         enter(2, _StatusPill(status: q.status, hidden: !active && !q.expired)),
@@ -585,6 +607,128 @@ class _QrMessage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Tombol "Simpan QR" dan "Bagikan": gambar QR besar berlatar putih plus
+/// nominal, invoice, dan batas bayar.
+class _QrActions extends StatefulWidget {
+  const _QrActions({
+    required this.data,
+    required this.title,
+    required this.amount,
+    required this.invoice,
+    required this.until,
+  });
+
+  final String data;
+  final String title;
+  final String amount;
+  final String invoice;
+  final String? until;
+
+  @override
+  State<_QrActions> createState() => _QrActionsState();
+}
+
+class _QrActionsState extends State<_QrActions> {
+  bool _saving = false;
+  bool _sharing = false;
+
+  String get _name =>
+      widget.invoice.isEmpty ? 'QRIS-Cuan' : 'QRIS-${widget.invoice}';
+
+  Future<Uint8List> _png() => QrExport.render(
+    data: widget.data,
+    title: widget.title,
+    amount: widget.amount,
+    invoice: widget.invoice,
+    until: widget.until,
+  );
+
+  void _snack(String msg, {SnackBarAction? action}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), action: action));
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    QrSaveResult r;
+    try {
+      r = await QrExport.save(await _png(), _name);
+    } catch (_) {
+      r = QrSaveResult.failed;
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    switch (r) {
+      case QrSaveResult.saved:
+        HapticFeedback.lightImpact();
+        _snack(
+          'QR tersimpan di galeri. Unggah di aplikasi bank atau e-wallet.',
+          action: SnackBarAction(
+            label: 'Lihat',
+            onPressed: () => QrExport.openGallery(),
+          ),
+        );
+      case QrSaveResult.permissionDenied:
+        _snack(
+          'Izin galeri ditolak. Izinkan di Pengaturan HP, atau pakai Bagikan.',
+        );
+      case QrSaveResult.failed:
+        _snack('QR gagal disimpan. Coba Bagikan atau ambil tangkapan layar.');
+    }
+  }
+
+  Future<void> _share() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      await QrExport.share(
+        await _png(),
+        _name,
+        [
+          'QRIS ${widget.title} ${widget.amount}',
+          if (widget.invoice.isNotEmpty) widget.invoice,
+          ?widget.until,
+        ].join(' · '),
+      );
+    } catch (_) {
+      _snack('QR gagal dibagikan. Coba Simpan QR atau ambil tangkapan layar.');
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button(String label, IconData icon, bool busy, VoidCallback onTap) =>
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: busy ? null : onTap,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: busy
+                ? const CuanSpinner.inline(size: 16)
+                : Icon(icon, size: 20),
+            label: Text(label),
+          ),
+        );
+
+    return Row(
+      children: [
+        button('Simpan QR', Icons.download_rounded, _saving, _save),
+        const SizedBox(width: 12),
+        button('Bagikan', Icons.share_rounded, _sharing, _share),
+      ],
     );
   }
 }
@@ -700,10 +844,10 @@ class _HowToPay extends StatelessWidget {
           style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
-        const _Bullet('Ambil tangkapan layar halaman ini.'),
+        const _Bullet('Tekan "Simpan QR" (atau ambil tangkapan layar).'),
         const _Bullet(
           'Di aplikasi bank atau e-wallet, pilih pindai QRIS lalu unggah '
-          'gambar dari galeri.',
+          'gambar QR dari galeri.',
         ),
         const _Bullet('Kembali ke sini: status akan diperbarui otomatis.'),
       ],

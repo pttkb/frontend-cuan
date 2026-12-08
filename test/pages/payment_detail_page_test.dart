@@ -9,6 +9,8 @@ import 'package:cuan_app/pages/payments/payment_detail_page.dart';
 import 'package:cuan_app/pages/payments/payment_launcher_page.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
+import 'package:cuan_app/utils/qr_export.dart';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -260,5 +262,92 @@ void main() {
     expect(find.text('Bayar dengan QRIS'), findsOneWidget);
     expect(find.text('INV-2'), findsOneWidget);
     await _close(t, q);
+  });
+
+  group('Simpan / Bagikan QR', () {
+    const pngMagic = [0x89, 0x50, 0x4E, 0x47];
+    Uint8List? savedPng;
+    String? savedName;
+    String? sharedText;
+    var saveResult = QrSaveResult.saved;
+
+    setUp(() {
+      savedPng = null;
+      savedName = null;
+      sharedText = null;
+      saveResult = QrSaveResult.saved;
+      QrExport.save = (png, name) async {
+        savedPng = png;
+        savedName = name;
+        return saveResult;
+      };
+      QrExport.share = (png, name, text) async {
+        savedPng = png;
+        sharedText = text;
+      };
+    });
+
+    /// Render gambar butuh waktu nyata (bukan jam tes).
+    Future<void> tapAndWait(WidgetTester t, String label) async {
+      await t.tap(find.text(label));
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await _frames(t, 200);
+    }
+
+    testWidgets('Simpan QR: PNG ke galeri dengan nama INV, lalu pesan', (
+      t,
+    ) async {
+      final q = await _open(t);
+      await tapAndWait(t, 'Simpan QR');
+      expect(savedName, 'QRIS-INV-1');
+      expect(savedPng!.sublist(0, 4), pngMagic);
+      expect(
+        find.text(
+          'QR tersimpan di galeri. Unggah di aplikasi bank atau e-wallet.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Lihat'), findsOneWidget);
+      await _close(t, q);
+    });
+
+    testWidgets('izin galeri ditolak: pesan arahan', (t) async {
+      saveResult = QrSaveResult.permissionDenied;
+      final q = await _open(t);
+      await tapAndWait(t, 'Simpan QR');
+      expect(
+        find.text(
+          'Izin galeri ditolak. Izinkan di Pengaturan HP, atau pakai Bagikan.',
+        ),
+        findsOneWidget,
+      );
+      await _close(t, q);
+    });
+
+    testWidgets('Bagikan: PNG + teks nominal, INV, batas bayar', (t) async {
+      final q = await _open(t);
+      await tapAndWait(t, 'Bagikan');
+      expect(savedPng!.sublist(0, 4), pngMagic);
+      expect(sharedText, contains('Rp 501'));
+      expect(sharedText, contains('INV-1'));
+      expect(sharedText, contains('WIB'));
+      await _close(t, q);
+    });
+
+    testWidgets('QR kedaluwarsa: tombol Simpan/Bagikan disembunyikan', (
+      t,
+    ) async {
+      final q = await _open(
+        t,
+        checkout: _FakeCheckout(expiresIn: const Duration(seconds: -1)),
+      );
+      await t.pump(const Duration(seconds: 1));
+      await _frames(t, 600);
+      expect(find.text('Simpan QR'), findsNothing);
+      expect(find.text('Bagikan'), findsNothing);
+      await _close(t, q);
+    });
   });
 }
