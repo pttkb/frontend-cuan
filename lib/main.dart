@@ -131,6 +131,14 @@ void main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  /// Di atas MaterialApp belum ada MediaQuery, jadi baca langsung dari
+  /// sistem. Dibaca ulang setiap build (tiap kali tema diganti).
+  static bool get _reduceMotion => WidgetsBinding
+      .instance
+      .platformDispatcher
+      .accessibilityFeatures
+      .disableAnimations;
+
   @override
   Widget build(BuildContext context) {
     final mode = context
@@ -141,6 +149,12 @@ class MyApp extends StatelessWidget {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: mode,
+      // Warna tema berpindah halus (±250 ms) saat ganti terang/gelap.
+      // Langsung berganti kalau animasi HP dimatikan.
+      themeAnimationDuration: _reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 250),
+      themeAnimationCurve: Curves.easeInOut,
       initialRoute: AppRoutes.splash,
       routes: AppRoutes.pages, // settings route bisa const SettingsPage()
       // Ikon status bar untuk halaman tanpa AppBar; AppBar memakai tema sendiri.

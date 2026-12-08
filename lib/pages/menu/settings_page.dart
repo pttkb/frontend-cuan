@@ -1,5 +1,6 @@
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/default_avatar.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
@@ -55,6 +56,25 @@ class _SettingsPageState extends State<SettingsPage> {
       me?.email,
     ].where((e) => e != null && e.isNotEmpty).join(' • ');
 
+    // Muncul berurutan saat halaman dibuka: blok profil, lalu tiap baris
+    // menu beserta garisnya. Kunci per baris supaya menu superadmin yang
+    // muncul belakangan (profil baru termuat) tidak membuat baris lain
+    // beranimasi ulang.
+    var order = 0;
+    Widget enter(String key, Widget child, {bool line = true}) => StaggerIn(
+      key: ValueKey(key),
+      index: order++,
+      step: const Duration(milliseconds: 20),
+      duration: const Duration(milliseconds: 240),
+      offset: 8,
+      child: line
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [child, const _Line()],
+            )
+          : child,
+    );
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -96,211 +116,207 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 12),
 
           // ==== Profile ====
-          Center(
-            child: Column(
-              children: [
-                const DefaultAvatar(radius: 36),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+          enter(
+            'profile',
+            Padding(
+              padding: const EdgeInsets.only(bottom: 24),
+              child: Center(
+                child: Column(
                   children: [
-                    Text(
-                      displayName,
-                      style: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: cs.onBackground,
-                      ),
+                    const DefaultAvatar(radius: 36),
+                    const SizedBox(height: 10),
+                    _ProfileText(
+                      name: displayName,
+                      subtitle: subtitle,
+                      phone: me?.phone ?? '',
+                      loading: auth.loading,
                     ),
-                    if (auth.loading) ...[
-                      const SizedBox(width: 8),
-                      const CuanSpinner.inline(size: 14),
-                    ],
                   ],
                 ),
-                const SizedBox(height: 4),
-                if (subtitle.isNotEmpty)
-                  Text(
-                    subtitle,
-                    style: tt.bodySmall?.copyWith(
-                      color: cs.onBackground.withOpacity(.6),
-                    ),
-                  ),
-                if (me?.phone?.isNotEmpty == true) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    me!.phone!,
-                    style: tt.bodySmall?.copyWith(
-                      color: cs.onBackground.withOpacity(.6),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
-
-          const SizedBox(height: 24),
-          const _Line(),
 
           // ==== Items ====
           if (me?.role == 'superadmin') ...[
-            _SettingsItem(
-              label: 'Chat AI',
-              onTap: () {
-                Navigator.pushNamed(context, AppRoutes.aiChat);
-              },
+            enter(
+              'Chat AI',
+              _SettingsItem(
+                label: 'Chat AI',
+                onTap: () {
+                  Navigator.pushNamed(context, AppRoutes.aiChat);
+                },
+              ),
             ),
-            const _Line(),
-            _SettingsItem(
-              label: 'Screening Berita (AI)',
-              onTap: () {
-                Navigator.pushNamed(context, AppRoutes.newsScreening);
-              },
+            enter(
+              'Screening Berita (AI)',
+              _SettingsItem(
+                label: 'Screening Berita (AI)',
+                onTap: () {
+                  Navigator.pushNamed(context, AppRoutes.newsScreening);
+                },
+              ),
             ),
-            const _Line(),
           ],
-          _SettingsItem(
-            label: 'Your Profile',
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.profile);
-            },
+          enter(
+            'Your Profile',
+            _SettingsItem(
+              label: 'Your Profile',
+              onTap: () {
+                Navigator.pushNamed(context, AppRoutes.profile);
+              },
+            ),
           ),
-          const _Line(),
-          _SettingsItem(
-            label: 'Terms & Condition',
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.terms);
-            },
+          enter(
+            'Terms & Condition',
+            _SettingsItem(
+              label: 'Terms & Condition',
+              onTap: () {
+                Navigator.pushNamed(context, AppRoutes.terms);
+              },
+            ),
           ),
-          const _Line(),
-          _SettingsItem(
-            label: 'Help',
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.help);
-            },
+          enter(
+            'Help',
+            _SettingsItem(
+              label: 'Help',
+              onTap: () {
+                Navigator.pushNamed(context, AppRoutes.help);
+              },
+            ),
           ),
-          const _Line(),
-          _SettingsItem(
-            label: 'About',
-            onTap: () {
-              Navigator.pushNamed(context, AppRoutes.aboutUs);
-            },
+          enter(
+            'About',
+            _SettingsItem(
+              label: 'About',
+              onTap: () {
+                Navigator.pushNamed(context, AppRoutes.aboutUs);
+              },
+            ),
           ),
-          const _Line(),
 
           // ==== Tema Mode ====
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Tema Mode',
-                    style: tt.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: cs.onBackground,
-                    ),
-                  ),
-                ),
-                // switch dengan ikon kecil di thumb
-                Theme(
-                  data: t.copyWith(
-                    switchTheme: t.switchTheme.copyWith(
-                      thumbIcon: const WidgetStatePropertyAll(
-                        Icon(Icons.nights_stay_rounded, size: 14),
+          enter(
+            'tema',
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Tema Mode',
+                      style: tt.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: cs.onBackground,
                       ),
                     ),
                   ),
-                  child: Switch.adaptive(
-                    value: switchValue,
-                    onChanged: (v) {
-                      // ON = dark, OFF = light (kalau mau dukung 'system', bikin tombol/opsi terpisah)
-                      context.read<ThemeController>().setMode(
-                        v ? ThemeMode.dark : ThemeMode.light,
-                      );
-                    },
+                  // switch dengan ikon kecil di thumb
+                  Theme(
+                    data: t.copyWith(
+                      switchTheme: t.switchTheme.copyWith(
+                        thumbIcon: const WidgetStatePropertyAll(
+                          Icon(Icons.nights_stay_rounded, size: 14),
+                        ),
+                      ),
+                    ),
+                    child: Switch.adaptive(
+                      value: switchValue,
+                      onChanged: (v) {
+                        // ON = dark, OFF = light (kalau mau dukung 'system', bikin tombol/opsi terpisah)
+                        context.read<ThemeController>().setMode(
+                          v ? ThemeMode.dark : ThemeMode.light,
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          const _Line(),
 
-          _SettingsItem(
-            label: 'Logout',
-            onTap: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  title: const Text('Keluar akun?'),
-                  content: const Text('Kamu akan keluar dari aplikasi.'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Batal'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Logout'),
-                    ),
-                  ],
-                ),
-              );
-              if (ok != true || !context.mounted) return;
+          enter(
+            'Logout',
+            _SettingsItem(
+              label: 'Logout',
+              onTap: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    title: const Text('Keluar akun?'),
+                    content: const Text('Kamu akan keluar dari aplikasi.'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Batal'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Logout'),
+                      ),
+                    ],
+                  ),
+                );
+                if (ok != true || !context.mounted) return;
 
-              // 1) Hapus token. Tanpa ini user masih dianggap login saat app dibuka lagi.
-              await context.read<AuthProvider>().logout();
+                // 1) Hapus token. Tanpa ini user masih dianggap login saat app dibuka lagi.
+                await context.read<AuthProvider>().logout();
 
-              if (!context.mounted) return;
-              context.read<QrisProvider>().reset();
+                if (!context.mounted) return;
+                context.read<QrisProvider>().reset();
 
-              // 2) Kembali ke halaman awal & hapus semua history
-              Navigator.of(context).pushNamedAndRemoveUntil(
-                AppRoutes.launch, // '/' sesuai routes-mu
-                (route) => false,
-              );
-            },
+                // 2) Kembali ke halaman awal & hapus semua history
+                Navigator.of(context).pushNamedAndRemoveUntil(
+                  AppRoutes.launch, // '/' sesuai routes-mu
+                  (route) => false,
+                );
+              },
+            ),
           ),
-          const _Line(),
 
           const SizedBox(height: 16),
 
           // ==== Footer ====
-          Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Column(
-              children: [
-                Text(
-                  'Cuan – Version 1.0',
-                  style: tt.bodySmall?.copyWith(
-                    color: cs.onBackground.withOpacity(.6),
+          enter(
+            'footer',
+            line: false,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 24),
+              child: Column(
+                children: [
+                  Text(
+                    'Cuan – Version 1.0',
+                    style: tt.bodySmall?.copyWith(
+                      color: cs.onBackground.withOpacity(.6),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  children: [
-                    TextButton(
-                      // Belum ada halaman terpisah: diarahkan ke Terms & Condition
-                      onPressed: () =>
-                          Navigator.pushNamed(context, AppRoutes.terms),
-                      child: const Text('Terms of use'),
-                    ),
-                    Text(
-                      '|',
-                      style: tt.bodySmall?.copyWith(
-                        color: cs.onBackground.withOpacity(.4),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      TextButton(
+                        // Belum ada halaman terpisah: diarahkan ke Terms & Condition
+                        onPressed: () =>
+                            Navigator.pushNamed(context, AppRoutes.terms),
+                        child: const Text('Terms of use'),
                       ),
-                    ),
-                    TextButton(
-                      // Belum ada halaman terpisah: diarahkan ke Terms & Condition
-                      onPressed: () =>
-                          Navigator.pushNamed(context, AppRoutes.terms),
-                      child: const Text('Privacy policy'),
-                    ),
-                  ],
-                ),
-              ],
+                      Text(
+                        '|',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onBackground.withOpacity(.4),
+                        ),
+                      ),
+                      TextButton(
+                        // Belum ada halaman terpisah: diarahkan ke Terms & Condition
+                        onPressed: () =>
+                            Navigator.pushNamed(context, AppRoutes.terms),
+                        child: const Text('Privacy policy'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -309,32 +325,126 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class _SettingsItem extends StatelessWidget {
-  final String label;
-  final VoidCallback? onTap;
-  const _SettingsItem({required this.label, this.onTap});
+/// Nama, username/email, dan nomor HP. Saat profil selesai dimuat (atau
+/// berubah) teks lama memudar ke teks baru dan tingginya ikut membesar
+/// halus, bukan langsung melompat dari "User" ke nama asli.
+class _ProfileText extends StatelessWidget {
+  const _ProfileText({
+    required this.name,
+    required this.subtitle,
+    required this.phone,
+    required this.loading,
+  });
+
+  final String name;
+  final String subtitle;
+  final String phone;
+  final bool loading;
+
+  static const _duration = Duration(milliseconds: 220);
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: tt.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: cs.onBackground,
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final duration = reduce ? Duration.zero : _duration;
+    final muted = tt.bodySmall?.copyWith(
+      color: cs.onBackground.withOpacity(.6),
+    );
+
+    final text = Column(
+      key: ValueKey('$name|$subtitle|$phone'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          name,
+          style: tt.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: cs.onBackground,
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (subtitle.isNotEmpty) Text(subtitle, style: muted),
+        if (phone.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(phone, style: muted),
+        ],
+      ],
+    );
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AnimatedSize(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: duration,
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previous, ?current],
+            ),
+            child: text,
+          ),
+        ),
+        if (loading) ...[
+          const SizedBox(width: 8),
+          const Padding(
+            padding: EdgeInsets.only(top: 3),
+            child: CuanSpinner.inline(size: 14),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Baris menu: riak saat diketuk dan sedikit mengecil (98%) selama ditekan.
+class _SettingsItem extends StatefulWidget {
+  final String label;
+  final VoidCallback? onTap;
+  const _SettingsItem({required this.label, this.onTap});
+
+  @override
+  State<_SettingsItem> createState() => _SettingsItemState();
+}
+
+class _SettingsItemState extends State<_SettingsItem> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return AnimatedScale(
+      scale: _pressed && !reduce ? .98 : 1,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeOut,
+      child: InkWell(
+        onTap: widget.onTap,
+        onHighlightChanged: (v) => setState(() => _pressed = v),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.label,
+                  style: tt.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: cs.onBackground,
+                  ),
                 ),
               ),
-            ),
-            Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(.5)),
-          ],
+              Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(.5)),
+            ],
+          ),
         ),
       ),
     );
