@@ -12,6 +12,8 @@ import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/chip_segment_row.dart';
+import 'package:cuan_app/components/watch_star.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
 import 'package:cuan_app/components/tab_page_route.dart';
 import 'package:cuan_app/components/route_settled.dart';
@@ -48,6 +50,11 @@ class _StockDetailPageState extends State<StockDetailPage> {
   // final _ranges = const ['1M', '3M', '6M', '1Y', '10M', '30M', '1H', '1D'];
   final _ranges = const ['1m', '5m', '15m', '30m', '1H', '1D', '1W', '1M'];
   int _rangeIndex = 5;
+
+  /// Timeframe candle yang sedang tampil di chart. Tertinggal dari
+  /// [_rangeIndex] selama candle timeframe baru dimuat, supaya chart lama
+  /// (yang meredup) tetap dibingkai sesuai datanya sendiri.
+  int _chartRangeIndex = 5;
 
   bool _isCandle = true;
   // final Set<String> _overlaySet = {'MA', 'EMA', 'BOLL'};
@@ -146,12 +153,24 @@ class _StockDetailPageState extends State<StockDetailPage> {
     await routeSettled(context);
     if (!mounted) return;
     final p = context.read<StockDetailProvider>();
-    p.loadAll(
-      widget.ticker,
-      candleInterval: _intervalForLabel(_ranges[_rangeIndex]),
-      candleLimit: _limitForLabel(_ranges[_rangeIndex]),
-    );
+    final range = _rangeIndex;
+    p
+        .loadAll(
+          widget.ticker,
+          candleInterval: _intervalForLabel(_ranges[range]),
+          candleLimit: _limitForLabel(_ranges[range]),
+        )
+        .then((_) => _chartShows(range));
     p.startLive(wsBaseUrl: AppConfig.wsBaseUrl, symbol: widget.ticker);
+  }
+
+  /// Candle timeframe [range] sudah termuat: bingkai chart mengikutinya.
+  /// Diabaikan kalau user sudah memilih timeframe lain atau muatnya gagal
+  /// (chart masih berisi candle lama).
+  void _chartShows(int range) {
+    if (!mounted || range != _rangeIndex) return;
+    if (context.read<StockDetailProvider>().error != null) return;
+    if (_chartRangeIndex != range) setState(() => _chartRangeIndex = range);
   }
 
   int _limitForLabel(String label) {
@@ -248,13 +267,15 @@ class _StockDetailPageState extends State<StockDetailPage> {
                         tooltip: inWatch
                             ? 'Hapus dari Watchlist'
                             : 'Tambah ke Watchlist',
-                        icon: Icon(
-                          inWatch ? Icons.star : Icons.star_border,
-                          color: inWatch
-                              ? const Color(0xFFFFC107)
-                              : cs.onSurface,
+                        // Ditambahkan: bintang "pop" + cincin emas.
+                        icon: WatchStar(
+                          active: inWatch,
+                          inactiveColor: cs.onSurface,
                         ),
                         onPressed: () async {
+                          inWatch
+                              ? HapticFeedback.selectionClick()
+                              : HapticFeedback.lightImpact();
                           try {
                             await context
                                 .read<StocksProvider>()
@@ -339,7 +360,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                 ),
-                                child: _SegmentRow(
+                                // Sorotan meluncur ke timeframe terpilih.
+                                child: ChipSegmentRow(
                                   items: _ranges,
                                   selectedIndex: _rangeIndex,
                                   onSelected: (i) {
@@ -350,7 +372,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                     final limit = _limitForLabel(_ranges[i]);
                                     context
                                         .read<StockDetailProvider>()
-                                        .fetchCandles(interval, limit: limit);
+                                        .fetchCandles(interval, limit: limit)
+                                        .then((_) => _chartShows(i));
                                   },
                                 ),
                               ),
@@ -363,23 +386,32 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                 child: Builder(
                                   builder: (context) {
                                     if (p.candles.isNotEmpty) {
-                                      return _CandleChartCard(
-                                        ticker: widget.ticker,
-                                        candles: p.candles,
-                                        isUp: isUp,
-                                        isCandle: _isCandle,
-                                        currentRange: _ranges[_rangeIndex],
-                                        onToggleChartType: () {
-                                          setState(() {
-                                            _isCandle = !_isCandle;
-                                          });
-                                        },
-                                        showVol: _sub == 'VOL',
-                                        showRSI: _sub == 'RSI',
-                                        showMACD: _sub == 'MACD',
-                                        showMA: _overlay == 'MA',
-                                        showEMA: _overlay == 'EMA',
-                                        showBOLL: _overlay == 'BOLL',
+                                      // Meredup selama candle timeframe baru
+                                      // dimuat (chart lama tetap terlihat).
+                                      return AnimatedOpacity(
+                                        opacity: p.loading ? .45 : 1,
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        child: _CandleChartCard(
+                                          ticker: widget.ticker,
+                                          candles: p.candles,
+                                          isUp: isUp,
+                                          isCandle: _isCandle,
+                                          currentRange:
+                                              _ranges[_chartRangeIndex],
+                                          onToggleChartType: () {
+                                            setState(() {
+                                              _isCandle = !_isCandle;
+                                            });
+                                          },
+                                          showVol: _sub == 'VOL',
+                                          showRSI: _sub == 'RSI',
+                                          showMACD: _sub == 'MACD',
+                                          showMA: _overlay == 'MA',
+                                          showEMA: _overlay == 'EMA',
+                                          showBOLL: _overlay == 'BOLL',
+                                        ),
                                       );
                                     }
 
@@ -672,60 +704,6 @@ class _StockHeader extends StatelessWidget {
 }
 
 /* ---------- Chart, Segmented, Tabs ---------- */
-
-class _SegmentRow extends StatelessWidget {
-  final List<String> items;
-  final int selectedIndex;
-  final ValueChanged<int> onSelected;
-  const _SegmentRow({
-    required this.items,
-    required this.selectedIndex,
-    required this.onSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
-
-    return Row(
-      children: List.generate(items.length, (i) {
-        final on = i == selectedIndex;
-        return Expanded(
-          child: Padding(
-            padding: EdgeInsets.only(right: i == items.length - 1 ? 0 : 6),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => onSelected(i),
-              child: Container(
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: on
-                      ? cs.primary.withOpacity(.12)
-                      : cs.surfaceVariant.withOpacity(.35),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: on
-                        ? cs.primary.withOpacity(.3)
-                        : cs.outline.withOpacity(.15),
-                  ),
-                ),
-                child: Text(
-                  items[i],
-                  style: t.labelMedium?.copyWith(
-                    color: on ? cs.primary : cs.onSurface.withOpacity(.75),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }),
-    );
-  }
-}
 
 /* ===================== BROKER TAB ===================== */
 class _BrokerTab extends StatefulWidget {

@@ -1,10 +1,12 @@
 import 'package:cuan_app/components/bottom_navigation_item.dart';
+import 'package:cuan_app/components/fade_through.dart';
 import 'package:cuan_app/pages/screen/community_page.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
 import 'package:cuan_app/pages/screen/market_page.dart';
 import 'package:cuan_app/pages/screen/modul_page.dart';
 import 'package:cuan_app/pages/screen/research_page.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cuan_app/config/app_routes.dart';
 
 // TODO: ganti dengan page benerannya kalau sudah ada
@@ -61,11 +63,20 @@ class _MainPageState extends State<MainPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: _pages[_index],
+      // Pindah tab: halaman lama memudar cepat, halaman baru masuk memudar
+      // sambil membesar tipis. Halaman tetap dibuat ulang per tab seperti
+      // sebelumnya (mis. Community memutar animasi masuknya lagi).
+      body: FadeThroughSwitcher(
+        child: KeyedSubtree(key: ValueKey(_index), child: _pages[_index]),
+      ),
       bottomNavigationBar: CuanNavigationBar(
         items: _items,
         currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
+        onTap: (i) {
+          if (i == _index) return;
+          HapticFeedback.selectionClick();
+          setState(() => _index = i);
+        },
         // labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, // opsional
         selectedLabelStyle: const TextStyle(
           fontSize: 10,
