@@ -200,6 +200,30 @@ void main() {
       expect(_visible(t, find.text('DD')), 1);
     });
 
+    testWidgets('layar tinggi: baris bawah yang terlihat tidak tampil duluan', (
+      t,
+    ) async {
+      final svc = await open(t);
+      await t.binding.setSurfaceSize(const Size(600, 1600));
+      await t.pump();
+      svc.brokers.last.complete([
+        for (var i = 0; i < 40; i++)
+          broker('B${i.toString().padLeft(2, '0')}', 'local'),
+      ]);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+
+      // Baris ke-21 terlihat di layar, tapi masih menunggu gilirannya
+      // (dulu baris di atas indeks 12 langsung tampil penuh).
+      final row20 = find.text('B20');
+      expect(t.getRect(row20).bottom, lessThan(1600));
+      expect(_visible(t, row20), 0);
+      expect(_visible(t, find.text('B00')), greaterThan(0));
+
+      await t.pumpAndSettle();
+      expect(_visible(t, row20), 1);
+    });
+
     testWidgets('ganti filter: legenda jenis lain meredup', (t) async {
       final svc = await open(t);
       svc.brokers.last.complete([broker('AA', 'local')]);

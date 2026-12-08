@@ -93,12 +93,17 @@ class _StaggerInState extends State<StaggerIn>
 }
 
 /// Mencatat kapan sebuah daftar pertama kali punya data, untuk memutuskan
-/// baris mana yang ikut animasi masuk: hanya [maxItems] baris pertama yang
-/// dibangun dalam [window] sejak data pertama tampil. Baris yang baru
-/// tergulir masuk belakangan tampil biasa.
+/// baris mana yang ikut animasi masuk: baris yang dibangun dalam [window]
+/// sejak data pertama tampil (yaitu yang terlihat di layar pertama, plus
+/// sedikit cadangan di bawahnya). Baris yang baru tergulir masuk belakangan
+/// tampil biasa.
+///
+/// [maxItems] hanya pengaman dan harus melebihi jumlah baris yang muat di
+/// layar tertinggi. Kalau terlalu kecil, baris bawah yang masih terlihat
+/// tampil duluan sementara baris di atasnya masih menunggu giliran.
 class StaggerWindow {
   StaggerWindow({
-    this.maxItems = 10,
+    this.maxItems = 30,
     this.window = const Duration(milliseconds: 700),
   });
 

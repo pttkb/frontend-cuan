@@ -23,7 +23,7 @@ class _DaftarBrokerPageState extends State<DaftarBrokerPage> {
 
   /// Baris yang ikut muncul bertahap: belasan baris pertama, sesaat setelah
   /// data tiba. Baris yang tergulir masuk belakangan tampil biasa.
-  final _stagger = StaggerWindow(maxItems: 12);
+  final _stagger = StaggerWindow();
 
   @override
   void initState() {
@@ -314,6 +314,9 @@ class _DaftarBrokerPageState extends State<DaftarBrokerPage> {
                         itemBuilder: (context, i) => StaggerIn(
                           index: i,
                           offset: 8,
+                          // Baris pendek (±16 per layar): jeda lebih rapat
+                          // supaya baris terakhir di layar tidak lama menunggu.
+                          step: const Duration(milliseconds: 30),
                           animate: _stagger.shouldAnimate(i),
                           child: _row(rows[i], t, cs),
                         ),

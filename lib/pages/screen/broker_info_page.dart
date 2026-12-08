@@ -626,10 +626,18 @@ class _BrokerSummaryTable extends StatelessWidget {
     this.net = false,
   });
 
-  /// Hanya baris yang terlihat di layar pertama (12) yang muncul bertahap;
-  /// sisanya (bisa sampai 300) tampil biasa tanpa controller animasi.
-  static Widget _staggered(int i, Widget row) =>
-      i < 12 ? StaggerIn(index: i, offset: 8, child: row) : row;
+  /// Baris yang bisa terlihat di layar pertama (30, cukup untuk layar
+  /// tertinggi) muncul bertahap; sisanya (bisa sampai 300) tampil biasa
+  /// tanpa controller animasi. Batas yang terlalu kecil membuat baris bawah
+  /// yang terlihat tampil duluan.
+  static Widget _staggered(int i, Widget row) => i < 30
+      ? StaggerIn(
+          index: i,
+          offset: 8,
+          step: const Duration(milliseconds: 30),
+          child: row,
+        )
+      : row;
 
   Color _buyerColor(String code, ColorScheme cs) {
     final cat = brokerCategory[code.toUpperCase()];
