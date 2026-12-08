@@ -1,5 +1,4 @@
 import 'package:cuan_app/utils/number_format.dart';
-import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/components/skeleton.dart';
@@ -189,16 +188,11 @@ class _BrokerInfoPageState extends State<BrokerInfoPage> {
                           ),
                         ),
                         child: TabBar(
+                          // Kembalikan tab tujuan ke halaman pembuka (detail
+                          // saham atau Key Statistics) yang memegang tab itu;
+                          // jangan menumpuk halaman baru.
                           onTap: (i) {
-                            if (i == 0)
-                              Navigator.pop(context, 0);
-                            else if (i == 1) {
-                              Navigator.pushReplacementNamed(
-                                context,
-                                AppRoutes.keyStats,
-                                arguments: {'ticker': _ticker},
-                              );
-                            }
+                            if (i != 2) Navigator.pop(context, i);
                           },
                           indicatorColor: cs.primary,
                           indicatorWeight: 2,
@@ -219,7 +213,8 @@ class _BrokerInfoPageState extends State<BrokerInfoPage> {
                   SliverPersistentHeader(
                     pinned: true,
                     delegate: _PinnedHeader(
-                      height: 120, // 2 baris (pill filter; Net + tanggal) + ruang cadangan untuk font besar
+                      height:
+                          120, // 2 baris (pill filter; Net + tanggal) + ruang cadangan untuk font besar
                       child: Container(
                         color: Theme.of(context).scaffoldBackgroundColor,
                         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),

@@ -115,6 +115,36 @@ class _StockDetailPageState extends State<StockDetailPage> {
   /// jadi warm-up indikator (MACD 12/26/9 butuh ~35 candle sebelum nilai pertamanya).
   static const int _indicatorWarmupBars = 60;
 
+  /// Buka Key Statistics (halaman terpisah) seolah pindah tab dari tab
+  /// [from]. Halaman itu mengembalikan indeks tab tujuan (Ringkasan atau
+  /// Informasi Broker); kembali tanpa hasil → tetap di tab [from].
+  Future<void> _openKeyStats(TabController tabs, int from) async {
+    // Terasa seperti pindah tab: halaman masuk dari samping searah tab,
+    // strip tab ikut terbang.
+    final res = await pushTabPage<Object?>(
+      context,
+      (_) => KeyStatisticsPage(ticker: widget.ticker, fromDetail: true),
+      settings: RouteSettings(
+        name: AppRoutes.keyStats,
+        arguments: {'ticker': widget.ticker},
+      ),
+      dir: from > 1 ? -1 : 1,
+    );
+    if (!mounted) return;
+    // Pindah tab sebelum strip tab terbang balik, supaya indikatornya
+    // meluncur ke tab yang benar (jangan diam di tab Key Statistics kosong).
+    tabs.animateTo(res is int && res != 1 && res >= 0 && res < 3 ? res : from);
+
+    // Key Statistics memuat ulang data tanpa candle; muat lagi untuk chart.
+    final p = context.read<StockDetailProvider>();
+    p.loadAll(
+      widget.ticker,
+      candleInterval: _intervalForLabel(_ranges[_rangeIndex]),
+      candleLimit: _limitForLabel(_ranges[_rangeIndex]),
+    );
+    p.startLive(wsBaseUrl: AppConfig.wsBaseUrl, symbol: widget.ticker);
+  }
+
   int _limitForLabel(String label) {
     switch (label) {
       case '1m':
@@ -392,46 +422,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                   () => controller.animateTo(keep),
                                 );
 
-                                // Terasa seperti pindah tab: halaman masuk dari
-                                // samping searah tab, strip tab ikut terbang.
-                                final res = await pushTabPage<Object?>(
-                                  context,
-                                  (_) =>
-                                      KeyStatisticsPage(ticker: widget.ticker),
-                                  settings: RouteSettings(
-                                    name: AppRoutes.keyStats,
-                                    arguments: {'ticker': widget.ticker},
-                                  ),
-                                  dir: keep > 1 ? -1 : 1,
-                                );
-
-                                if (!context.mounted) return;
-                                // Kembali lewat tombol back sistem → res null:
-                                // tetap di tab sebelumnya, jangan diam di tab kosong.
-                                controller.animateTo(
-                                  res is int && res != 1 && res >= 0 && res < 3
-                                      ? res
-                                      : keep,
-                                );
-                                {
-                                  final currentInterval = _intervalForLabel(
-                                    _ranges[_rangeIndex],
-                                  );
-                                  final currentLimit = _limitForLabel(
-                                    _ranges[_rangeIndex],
-                                  );
-                                  // 👇 Panggil ulang datanya biar nggak kosongan! 👇
-                                  context.read<StockDetailProvider>().loadAll(
-                                    widget.ticker,
-                                    candleInterval: currentInterval,
-                                    candleLimit: currentLimit,
-                                  );
-
-                                  context.read<StockDetailProvider>().startLive(
-                                    wsBaseUrl: AppConfig.wsBaseUrl,
-                                    symbol: widget.ticker,
-                                  );
-                                }
+                                await _openKeyStats(controller, keep);
                               }
 
                               // i == 0 dan i == 2: biarkan TabBarView jalan normal
@@ -1286,10 +1277,10 @@ class _BrokerTabState extends State<_BrokerTab> {
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 6, 0, 12),
               child: IconButton(
-                onPressed: () {
+                onPressed: () async {
                   final parent = context
                       .findAncestorWidgetOfExactType<StockDetailPage>();
-                  Navigator.pushNamed(
+                  final res = await Navigator.pushNamed(
                     context,
                     AppRoutes.brokerInfo,
                     arguments: {
@@ -1306,6 +1297,17 @@ class _BrokerTabState extends State<_BrokerTab> {
                       'net': _net,
                     },
                   );
+                  if (!context.mounted) return;
+                  // Tab yang dipilih di halaman Informasi Broker penuh.
+                  final tabs = DefaultTabController.maybeOf(context);
+                  if (tabs == null) return;
+                  if (res == 0) {
+                    tabs.animateTo(0);
+                  } else if (res == 1) {
+                    await context
+                        .findAncestorStateOfType<_StockDetailPageState>()
+                        ?._openKeyStats(tabs, 2);
+                  }
                 },
                 icon: Icon(Icons.expand_more, color: cs.primary),
                 tooltip: 'Lihat broker summary lengkap',

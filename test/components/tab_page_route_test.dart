@@ -29,7 +29,21 @@ class _Stats extends StatelessWidget {
           ),
         ),
       ),
-      body: const Center(child: Text('STATS')),
+      body: Builder(
+        builder: (context) => Column(
+          children: [
+            const Text('STATS'),
+            TextButton(
+              onPressed: () => TabPageRoute.popToTab(context, 0, current: 1),
+              child: const Text('KE RINGKASAN'),
+            ),
+            TextButton(
+              onPressed: () => TabPageRoute.popToTab(context, 2, current: 1),
+              child: const Text('KE BROKER'),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }
@@ -53,11 +67,16 @@ Widget _app({int index = 0, bool reduce = false}) => MaterialApp(
               tabBar: TabBar(tabs: _tabs),
             ),
             TextButton(
-              onPressed: () => pushTabPage<int>(
-                context,
-                (_) => const _Stats(),
-                dir: index > 1 ? -1 : 1,
-              ),
+              // Seperti halaman detail: pindah ke tab hasil halaman Key Stats.
+              onPressed: () async {
+                final tabs = DefaultTabController.of(context);
+                final res = await pushTabPage<int>(
+                  context,
+                  (_) => const _Stats(),
+                  dir: index > 1 ? -1 : 1,
+                );
+                tabs.animateTo(res ?? index);
+              },
               child: const Text('BUKA'),
             ),
           ],
@@ -143,6 +162,48 @@ void main() {
     expect(_slideDx(t, 'CHART'), greaterThan(0));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+  });
+
+  // Bug: Ringkasan > Key > Informasi > Ringkasan berakhir di Key Statistics
+  // dengan tab Broker tersorot. Kini Key Statistics kembali ke halaman detail
+  // dengan tab tujuan, searah posisinya.
+  for (final (label, target) in [('KE BROKER', 2), ('KE RINGKASAN', 0)]) {
+    testWidgets('Key Statistics → tab $target: kembali ke detail, searah', (
+      t,
+    ) async {
+      await t.pumpWidget(_app());
+      await t.tap(find.text('BUKA'));
+      await t.pumpAndSettle();
+
+      await t.tap(find.text(label));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 120));
+      // Tab tujuan di kanan (Broker) → Key Stats keluar ke kiri, dan
+      // sebaliknya; indikator meluncur dari 1 ke tab tujuan.
+      final side = target > 1 ? -1.0 : 1.0;
+      expect(_slideDx(t, 'STATS').sign, side);
+      expect(_slideDx(t, 'CHART').sign, -side);
+      final v = _flyingIndicator(t)!;
+      expect(v, target > 1 ? inExclusiveRange(1, 2) : inExclusiveRange(0, 1));
+
+      await t.pumpAndSettle();
+      expect(find.text('STATS'), findsNothing);
+      final tabs = DefaultTabController.of(t.element(find.text('CHART')));
+      expect(tabs.index, target);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('kembali tanpa hasil (tombol back): tetap di tab asal', (
+    t,
+  ) async {
+    await t.pumpWidget(_app(index: 2));
+    await t.tap(find.text('BUKA'));
+    await t.pumpAndSettle();
+    t.state<NavigatorState>(find.byType(Navigator)).pop();
+    await t.pumpAndSettle();
+    final tabs = DefaultTabController.of(t.element(find.text('CHART')));
+    expect(tabs.index, 2);
   });
 
   testWidgets('animasi HP dimatikan: route biasa tanpa geser', (t) async {

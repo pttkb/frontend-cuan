@@ -16,7 +16,23 @@ import 'package:flutter/material.dart';
 class TabPageRoute<T> extends MaterialPageRoute<T> {
   TabPageRoute({required super.builder, super.settings, this.dir = 1});
 
-  final int dir;
+  /// Sisi asal halaman ini (1 = kanan, -1 = kiri); saat kembali halaman
+  /// keluar ke sisi ini. Bisa diganti sebelum pop lewat [popToTab] supaya
+  /// arah keluar mengikuti tab tujuan.
+  int dir;
+
+  /// Tutup halaman "tab" ini dan kembalikan [index] tab tujuan ke halaman
+  /// di bawahnya. [current] adalah indeks tab halaman ini; arah geser
+  /// mengikuti posisi tab tujuan (kiri/kanan).
+  static void popToTab(
+    BuildContext context,
+    int index, {
+    required int current,
+  }) {
+    final route = ModalRoute.of(context);
+    if (route is TabPageRoute) route.dir = index < current ? 1 : -1;
+    Navigator.of(context).pop(index);
+  }
 
   static const _shift = .12; // fraksi lebar layar
 
@@ -53,14 +69,15 @@ class TabPageRoute<T> extends MaterialPageRoute<T> {
         reverseCurve: const Interval(.3, 1, curve: Curves.easeIn),
       ),
       child: SlideTransition(
-        position: Tween(begin: Offset(_shift * dir, 0), end: Offset.zero)
-            .animate(
-              CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-                reverseCurve: Curves.easeInCubic,
-              ),
-            ),
+        // dir dibaca tiap frame (bisa berubah sebelum pop).
+        position: _DirOffset(
+          CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          ),
+          (t) => _shift * dir * (1 - t),
+        ),
         child: child,
       ),
     );
@@ -86,19 +103,32 @@ class TabPageRoute<T> extends MaterialPageRoute<T> {
               ),
             ),
             child: SlideTransition(
-              position: Tween(begin: Offset.zero, end: Offset(-_shift * dir, 0))
-                  .animate(
-                    CurvedAnimation(
-                      parent: secondaryAnimation,
-                      curve: Curves.easeInCubic,
-                      reverseCurve: Curves.easeOutCubic,
-                    ),
-                  ),
+              position: _DirOffset(
+                CurvedAnimation(
+                  parent: secondaryAnimation,
+                  curve: Curves.easeInCubic,
+                  reverseCurve: Curves.easeOutCubic,
+                ),
+                (t) => -_shift * dir * t,
+              ),
               child: child,
             ),
           ),
         );
       };
+}
+
+/// Geseran horizontal yang dihitung ulang dari [parent] setiap dibaca.
+class _DirOffset extends Animation<Offset>
+    with AnimationWithParentMixin<double> {
+  _DirOffset(this.parent, this.dx);
+
+  @override
+  final Animation<double> parent;
+  final double Function(double t) dx;
+
+  @override
+  Offset get value => Offset(dx(parent.value), 0);
 }
 
 /// Buka halaman "tab" dengan [TabPageRoute]; kalau animasi HP dimatikan,
@@ -118,7 +148,7 @@ Future<T?> pushTabPage<T>(
 }
 
 /// Pembungkus [Hero] untuk strip tab yang sama di dua halaman. [tabBar]
-/// harus memakai [DefaultTabController] (atau controller sendiri) supaya
+/// harus memakai [DefaultTabController] atau controller sendiri supaya
 /// indeks tab di kedua ujung bisa dibaca saat terbang.
 class TabStripHero extends StatelessWidget {
   const TabStripHero({super.key, required this.tag, required this.tabBar});
