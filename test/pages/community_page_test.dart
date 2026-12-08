@@ -60,9 +60,22 @@ Widget _app(_FakeAuth auth, {bool reduce = false}) => MultiProvider(
   ),
 );
 
-double _opacityOf(WidgetTester t, Finder f) => t
-    .widget<Opacity>(find.ancestor(of: f, matching: find.byType(Opacity)).first)
-    .opacity;
+/// Opasitas efektif [f]: hasil kali semua lapisan pudar di atasnya
+/// (FadeTransition dan Opacity), termasuk transisi route.
+double _opacityOf(WidgetTester t, Finder f) {
+  var v = 1.0;
+  for (final w in t.widgetList(
+    find.ancestor(
+      of: f,
+      matching: find.byWidgetPredicate(
+        (w) => w is FadeTransition || w is Opacity,
+      ),
+    ),
+  )) {
+    v *= w is FadeTransition ? w.opacity.value : (w as Opacity).opacity;
+  }
+  return v;
+}
 
 /// Skala ikon centang kartu member saat ini.
 double _iconScale(WidgetTester t) => t

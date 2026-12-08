@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cuan_app/components/route_settled.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/lesson.dart';
 import 'package:cuan_app/data/model/vbl_models.dart';
@@ -68,7 +69,7 @@ class _LessonsPageState extends State<LessonsPage> {
     if (!mounted || p.videoLocked) return; // user regular: video khusus member
     // Pemutar (WebView) baru dibuat setelah transisi halaman selesai: tidak
     // memotong cover yang sedang terbang dan tidak bikin animasi patah-patah.
-    await _routeSettled();
+    await routeSettled(context);
     if (!mounted) return;
 
     final prog = await p.fetchProgressForVideo(widget.videoId);
@@ -88,21 +89,6 @@ class _LessonsPageState extends State<LessonsPage> {
         setState(() {});
       }
     }
-  }
-
-  Future<void> _routeSettled() async {
-    final anim = ModalRoute.of(context)?.animation;
-    if (anim == null || anim.isCompleted || anim.isDismissed) return;
-    final done = Completer<void>();
-    void listener(AnimationStatus s) {
-      if (s == AnimationStatus.completed || s == AnimationStatus.dismissed) {
-        anim.removeStatusListener(listener);
-        if (!done.isCompleted) done.complete();
-      }
-    }
-
-    anim.addStatusListener(listener);
-    await done.future;
   }
 
   Future<void> _becomeMember() async {

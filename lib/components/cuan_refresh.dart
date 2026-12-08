@@ -228,7 +228,9 @@ class _CuanRefreshState extends State<CuanRefresh>
       scale: Tween<double>(
         begin: 1,
         end: 0,
-      ).animate(CurvedAnimation(parent: _exit, curve: Curves.easeInBack)),
+        // drive(): CurvedAnimation di build menempel listener baru ke _exit
+        // setiap frame tarikan (build ulang tiap geser jari).
+      ).animate(_exit.drive(CurveTween(curve: Curves.easeInBack))),
       child: Opacity(
         // Saat mulai ditarik bulatan muncul perlahan, bukan tiba-tiba.
         opacity: pulling ? (_progress * 2).clamp(0.0, 1.0) : 1,

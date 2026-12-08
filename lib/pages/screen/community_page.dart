@@ -378,9 +378,10 @@ class _MembershipCardState extends State<_MembershipCard>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             ScaleTransition(
-              scale: CurvedAnimation(
-                parent: _pop,
-                curve: const Interval(.25, 1, curve: Curves.elasticOut),
+              scale: _pop.drive(
+                CurveTween(
+                  curve: const Interval(.25, 1, curve: Curves.elasticOut),
+                ),
               ),
               child: Icon(Icons.verified_rounded, color: cs.primary),
             ),

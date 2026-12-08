@@ -58,7 +58,7 @@ class _AnimatedSplashPageState extends State<AnimatedSplashPage>
       backgroundColor: const Color(0xFF121212),
       body: Center(
         child: ScaleTransition(
-          scale: CurvedAnimation(parent: _c, curve: Curves.easeOutBack),
+          scale: _c.drive(CurveTween(curve: Curves.easeOutBack)),
           child: Image.asset('assets/splash/logo.png', width: 140),
         ),
       ),

@@ -65,11 +65,24 @@ Widget _app({
   ),
 );
 
-double _opacityOf(WidgetTester t, String text) => t
-    .widget<Opacity>(
-      find.ancestor(of: find.text(text), matching: find.byType(Opacity)).first,
-    )
-    .opacity;
+/// Opasitas efektif [f]: hasil kali semua lapisan pudar di atasnya
+/// (FadeTransition dan Opacity), termasuk transisi route.
+double _visible(WidgetTester t, Finder f) {
+  var v = 1.0;
+  for (final w in t.widgetList(
+    find.ancestor(
+      of: f,
+      matching: find.byWidgetPredicate(
+        (w) => w is FadeTransition || w is Opacity,
+      ),
+    ),
+  )) {
+    v *= w is FadeTransition ? w.opacity.value : (w as Opacity).opacity;
+  }
+  return v;
+}
+
+double _opacityOf(WidgetTester t, String text) => _visible(t, find.text(text));
 
 List<HeroCover> _flying(WidgetTester t, bool Function(HeroCover) mid) =>
     t.widgetList<HeroCover>(find.byType(HeroCover)).where(mid).toList();
@@ -85,11 +98,19 @@ void main() {
     await t.pump(); // route mulai
     await t.pump(const Duration(milliseconds: 200)); // tengah terbang
 
-    // Shuttle di overlay: gradien & blur di antara kartu dan tujuan.
+    // Shuttle di overlay: gradien di antara kartu dan tujuan. Blur (mahal)
+    // belum digambar di tengah penerbangan, sigma tidak dianimasikan.
     final flying = _flying(t, (c) => c.scrim > 0 && c.scrim < 1);
     expect(flying, hasLength(1));
-    expect(flying.single.blur, inExclusiveRange(0, 3));
+    expect(flying.single.blur, 3);
+    expect(flying.single.blurOpacity, 0);
+    expect(find.byType(ImageFiltered), findsNothing);
     expect(_opacityOf(t, 'JUDUL'), lessThan(1)); // judul muncul bertahap
+
+    // Menjelang mendarat: versi blur mulai memudar masuk.
+    await t.pump(const Duration(milliseconds: 100));
+    final landing = _flying(t, (c) => c.blurOpacity > 0 && c.blurOpacity < 1);
+    expect(landing, hasLength(1));
 
     await t.pumpAndSettle();
     final dest = t.widget<HeroCover>(
@@ -165,8 +186,12 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 50));
     expect(find.text('JUDUL'), findsOneWidget);
+    // RouteReveal tidak membungkus apa pun: judul langsung tampil penuh.
     expect(
-      find.ancestor(of: find.text('JUDUL'), matching: find.byType(Opacity)),
+      find.descendant(
+        of: find.byType(RouteReveal),
+        matching: find.byType(FadeTransition),
+      ),
       findsNothing,
     );
     await t.pumpAndSettle();

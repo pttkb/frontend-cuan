@@ -4,6 +4,7 @@ import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:cuan_app/components/tab_page_route.dart';
+import 'package:cuan_app/components/route_settled.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -248,7 +249,11 @@ class _KeyStatisticsPageState extends State<KeyStatisticsPage>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Tunggu transisi selesai: memuat data membangun ulang halaman detail
+      // (chart) dan halaman ini di tengah animasi pindah tab.
+      await routeSettled(context);
+      if (!mounted) return;
       // Tanpa candle: jangan timpa chart halaman detail (mis. 1D) dengan 1m.
       context.read<StockDetailProvider>().loadAll(
         widget.ticker,

@@ -30,6 +30,23 @@ Color? _flashColor(WidgetTester t) {
   return (box.decoration as BoxDecoration).color;
 }
 
+/// Opasitas efektif [f]: hasil kali semua lapisan pudar di atasnya
+/// (FadeTransition dan Opacity), termasuk transisi route.
+double _visible(WidgetTester t, Finder f) {
+  var v = 1.0;
+  for (final w in t.widgetList(
+    find.ancestor(
+      of: f,
+      matching: find.byWidgetPredicate(
+        (w) => w is FadeTransition || w is Opacity,
+      ),
+    ),
+  )) {
+    v *= w is FadeTransition ? w.opacity.value : (w as Opacity).opacity;
+  }
+  return v;
+}
+
 void main() {
   group('LivePriceText', () {
     testWidgets('naik: angka bergulir dan latar berkedip hijau lalu pudar', (
@@ -93,11 +110,7 @@ void main() {
       ),
     );
 
-    double opacity(WidgetTester t, String text) => t
-        .widget<Opacity>(
-          find.ancestor(of: find.text(text), matching: find.byType(Opacity)),
-        )
-        .opacity;
+    double opacity(WidgetTester t, String text) => _visible(t, find.text(text));
 
     testWidgets('baris muncul berurutan', (t) async {
       await t.pumpWidget(list(animate: true));

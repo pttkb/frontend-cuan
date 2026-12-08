@@ -14,6 +14,7 @@ import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
 import 'package:cuan_app/components/tab_page_route.dart';
+import 'package:cuan_app/components/route_settled.dart';
 import 'package:cuan_app/pages/screen/key_statistics_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -140,7 +141,10 @@ class _StockDetailPageState extends State<StockDetailPage> {
     // meluncur ke tab yang benar (jangan diam di tab Key Statistics kosong).
     tabs.animateTo(res is int && res != 1 && res >= 0 && res < 3 ? res : from);
 
-    // Key Statistics memuat ulang data tanpa candle; muat lagi untuk chart.
+    // Key Statistics memuat ulang data tanpa candle; muat lagi untuk chart,
+    // tapi setelah animasi kembali selesai (memuat = build ulang chart).
+    await routeSettled(context);
+    if (!mounted) return;
     final p = context.read<StockDetailProvider>();
     p.loadAll(
       widget.ticker,

@@ -33,6 +33,11 @@ class _StaggerInState extends State<StaggerIn>
     vsync: this,
     duration: widget.duration,
   );
+  // Dibuat sekali (bukan di build): CurvedAnimation menempel listener ke _c.
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _c,
+    curve: Curves.easeOutCubic,
+  );
   Timer? _delay;
 
   @override
@@ -64,26 +69,25 @@ class _StaggerInState extends State<StaggerIn>
   @override
   void dispose() {
     _delay?.cancel();
+    _curved.dispose();
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final curved = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
-    return AnimatedBuilder(
-      animation: curved,
-      child: widget.child,
-      builder: (context, child) {
-        final v = curved.value;
-        return Opacity(
-          opacity: v,
-          child: Transform.translate(
-            offset: Offset(0, widget.offset * (1 - v)),
-            child: child,
-          ),
-        );
-      },
+    // Pudar lewat FadeTransition: diperbarui di tahap paint tanpa build ulang.
+    // Hanya Transform kecil yang dibangun ulang per frame; isi (child) tidak.
+    return FadeTransition(
+      opacity: _curved,
+      child: AnimatedBuilder(
+        animation: _curved,
+        child: widget.child,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, widget.offset * (1 - _curved.value)),
+          child: child,
+        ),
+      ),
     );
   }
 }

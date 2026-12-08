@@ -2,6 +2,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'curve_cache.dart';
+
 /// Route untuk "tab" yang sebenarnya halaman terpisah (mis. Ringkasan →
 /// Key Statistics di detail saham). Supaya terasa seperti pindah tab, bukan
 /// membuka halaman baru:
@@ -36,6 +38,14 @@ class TabPageRoute<T> extends MaterialPageRoute<T> {
 
   static const _shift = .12; // fraksi lebar layar
 
+  final _curves = CurveCache();
+
+  @override
+  void dispose() {
+    _curves.dispose();
+    super.dispose();
+  }
+
   @override
   Duration get transitionDuration => const Duration(milliseconds: 380);
 
@@ -63,19 +73,15 @@ class TabPageRoute<T> extends MaterialPageRoute<T> {
       );
     }
     return FadeTransition(
-      opacity: CurvedAnimation(
-        parent: animation,
-        curve: const Interval(.3, 1, curve: Curves.easeOut),
-        reverseCurve: const Interval(.3, 1, curve: Curves.easeIn),
+      opacity: _curves.get(
+        animation,
+        const Interval(.3, 1, curve: Curves.easeOut),
+        const Interval(.3, 1, curve: Curves.easeIn),
       ),
       child: SlideTransition(
         // dir dibaca tiap frame (bisa berubah sebelum pop).
         position: _DirOffset(
-          CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
-          ),
+          _curves.get(animation, Curves.easeOutCubic, Curves.easeInCubic),
           (t) => _shift * dir * (1 - t),
         ),
         child: child,
@@ -96,18 +102,18 @@ class TabPageRoute<T> extends MaterialPageRoute<T> {
           color: Theme.of(context).scaffoldBackgroundColor,
           child: FadeTransition(
             opacity: Tween<double>(begin: 1, end: 0).animate(
-              CurvedAnimation(
-                parent: secondaryAnimation,
-                curve: const Interval(0, .35, curve: Curves.easeIn),
-                reverseCurve: const Interval(0, .35, curve: Curves.easeOut),
+              _curves.get(
+                secondaryAnimation,
+                const Interval(0, .35, curve: Curves.easeIn),
+                const Interval(0, .35, curve: Curves.easeOut),
               ),
             ),
             child: SlideTransition(
               position: _DirOffset(
-                CurvedAnimation(
-                  parent: secondaryAnimation,
-                  curve: Curves.easeInCubic,
-                  reverseCurve: Curves.easeOutCubic,
+                _curves.get(
+                  secondaryAnimation,
+                  Curves.easeInCubic,
+                  Curves.easeOutCubic,
                 ),
                 (t) => -_shift * dir * t,
               ),

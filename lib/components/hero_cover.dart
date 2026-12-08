@@ -2,6 +2,8 @@ import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'curve_cache.dart';
+
 /// Gambar cover (journal, playlist, part video) yang bisa "terbang" lewat
 /// [CoverHero] dari kartu ke halaman tujuan.
 ///
@@ -20,6 +22,7 @@ class HeroCover extends StatelessWidget {
     this.scrimTop = .08,
     this.scrimBottom = .55,
     this.fallbackIcon = Icons.image_outlined,
+    this.blurOpacity = 1,
   });
 
   final String url;
@@ -30,10 +33,14 @@ class HeroCover extends StatelessWidget {
   final double scrimBottom;
   final IconData fallbackIcon; // tampil kalau gambar gagal dimuat
 
+  /// 0..1: seberapa tampak versi blur di atas gambar tajam. Dipakai saat
+  /// terbang supaya blur (mahal) hanya digambar di ujung yang memang blur.
+  final double blurOpacity;
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    Widget img = Image.network(
+    Widget image() => Image.network(
       url,
       fit: BoxFit.cover,
       gaplessPlayback: true,
@@ -48,10 +55,22 @@ class HeroCover extends StatelessWidget {
         ),
       ),
     );
-    if (blur > 0.01) {
-      img = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: img,
+    Widget blurred() => ImageFiltered(
+      imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+      child: image(),
+    );
+    Widget img;
+    if (blur <= 0.01 || blurOpacity <= 0.01) {
+      img = image();
+    } else if (blurOpacity >= .99) {
+      img = blurred();
+    } else {
+      img = Stack(
+        fit: StackFit.expand,
+        children: [
+          image(),
+          Opacity(opacity: blurOpacity, child: blurred()),
+        ],
       );
     }
     final content = Stack(
@@ -126,18 +145,30 @@ Widget heroCoverShuttle(
   }
   final low = direction == HeroFlightDirection.push ? from : to;
   final high = direction == HeroFlightDirection.push ? to : from;
-  final curved = CurvedAnimation(
-    parent: animation,
-    curve: Curves.easeInOutCubic,
-  );
+  // drive(): tanpa listener permanen ke animasi route (beda CurvedAnimation).
+  final curved = animation.drive(CurveTween(curve: Curves.easeInOutCubic));
+  // Blur dihitung ulang tiap frame selama cover bergerak dan berubah ukuran,
+  // dan itu mahal di HP lama. Jadi sigma tidak dianimasikan: blur hanya
+  // muncul (memudar) saat cover hampir mendarat di ujung yang memang blur.
+  // Dihitung dari `animation` hero (sudah fastOutSlowIn), bukan `curved`:
+  // >0.9 berarti cover sudah bergeser kurang dari 10% dari posisi akhirnya.
+  final sigma = low.blur > high.blur ? low.blur : high.blur;
+  final lowBlurred = low.blur > .01, highBlurred = high.blur > .01;
+  const nearLow = Interval(0, .1), nearHigh = Interval(.9, 1);
   return AnimatedBuilder(
     animation: curved,
     builder: (context, _) {
       final t = curved.value;
+      final presence = [
+        if (lowBlurred) 1 - nearLow.transform(animation.value),
+        if (highBlurred) nearHigh.transform(animation.value),
+        0.0,
+      ].reduce((a, b) => a > b ? a : b);
       return HeroCover(
         url: high.url,
         scrim: lerpDouble(low.scrim, high.scrim, t)!,
-        blur: lerpDouble(low.blur, high.blur, t)!,
+        blur: sigma,
+        blurOpacity: presence,
         radius: lerpDouble(low.radius, high.radius, t)!,
         scrimTop: lerpDouble(low.scrimTop, high.scrimTop, t)!,
         scrimBottom: lerpDouble(low.scrimBottom, high.scrimBottom, t)!,
@@ -151,6 +182,14 @@ Widget heroCoverShuttle(
 /// fokus), di iOS tetap transisi bawaan supaya geser-kembali tetap jalan.
 class HeroCoverRoute<T> extends MaterialPageRoute<T> {
   HeroCoverRoute({required super.builder, super.settings});
+
+  final _curves = CurveCache();
+
+  @override
+  void dispose() {
+    _curves.dispose();
+    super.dispose();
+  }
 
   @override
   Duration get transitionDuration => const Duration(milliseconds: 460);
@@ -175,10 +214,10 @@ class HeroCoverRoute<T> extends MaterialPageRoute<T> {
       );
     }
     return FadeTransition(
-      opacity: CurvedAnimation(
-        parent: animation,
-        curve: const Interval(0, .55, curve: Curves.easeOut),
-        reverseCurve: const Interval(.25, 1, curve: Curves.easeIn),
+      opacity: _curves.get(
+        animation,
+        const Interval(0, .55, curve: Curves.easeOut),
+        const Interval(.25, 1, curve: Curves.easeIn),
       ),
       child: child,
     );
@@ -222,25 +261,24 @@ class RouteReveal extends StatelessWidget {
     final route = ModalRoute.of(context);
     final anim = route?.animation;
     if (anim == null || MediaQuery.disableAnimationsOf(context)) return child;
-    final curved = CurvedAnimation(
-      parent: anim,
-      curve: Interval(start, end, curve: Curves.easeOutCubic),
+    // drive(): listener ke animasi route hanya selama widget ini terpasang
+    // (CurvedAnimation di build menumpuk listener tiap build).
+    final curved = anim.drive(
+      CurveTween(curve: Interval(start, end, curve: Curves.easeOutCubic)),
     );
-    return AnimatedBuilder(
-      animation: curved,
-      child: child,
-      builder: (context, child) {
-        final v = curved.value;
-        // Struktur widget selalu sama supaya state anak (mis. isi HTML) tidak
-        // dibuat ulang saat animasi selesai. Opacity 1 tidak membuat layer.
-        return Opacity(
-          opacity: v,
-          child: Transform.translate(
-            offset: Offset(0, offset * (1 - v)),
-            child: child,
-          ),
-        );
-      },
+    // Struktur widget selalu sama supaya state anak (mis. isi HTML) tidak
+    // dibuat ulang saat animasi selesai. Pudar lewat FadeTransition (tahap
+    // paint, tanpa build ulang); hanya Transform kecil yang dibangun ulang.
+    return FadeTransition(
+      opacity: curved,
+      child: AnimatedBuilder(
+        animation: curved,
+        child: child,
+        builder: (context, child) => Transform.translate(
+          offset: Offset(0, offset * (1 - curved.value)),
+          child: child,
+        ),
+      ),
     );
   }
 }
