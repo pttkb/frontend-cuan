@@ -1,11 +1,7 @@
-import 'package:cuan_app/utils/number_format.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/utils/price_scale.dart';
-import 'package:cuan_app/config/app_routes.dart';
-import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
-import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/controllers/chart_data_source.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
@@ -15,11 +11,11 @@ import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/watch_star.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
-import 'package:cuan_app/components/tab_page_route.dart';
-import 'package:cuan_app/components/route_settled.dart';
+import 'package:cuan_app/pages/screen/broker_info_page.dart';
+import 'package:cuan_app/components/keep_alive_tab.dart';
+import 'package:cuan_app/components/tab_list_view.dart';
 import 'package:cuan_app/components/live_price.dart';
 import 'package:cuan_app/components/loading_fade.dart';
-import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/pages/screen/key_statistics_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -65,7 +61,6 @@ class _StockDetailPageState extends State<StockDetailPage> {
   String? _overlay = 'MA'; // default seperti prototype
   String? _sub = 'VOL';
 
-  final GlobalKey<_BrokerTabState> _brokerTabKey = GlobalKey<_BrokerTabState>();
   late StockDetailProvider _detailProvider;
 
   @override
@@ -131,42 +126,6 @@ class _StockDetailPageState extends State<StockDetailPage> {
   /// jadi warm-up indikator (MACD 12/26/9 butuh ~35 candle sebelum nilai pertamanya).
   static const int _indicatorWarmupBars = 60;
 
-  /// Buka Key Statistics (halaman terpisah) seolah pindah tab dari tab
-  /// [from]. Halaman itu mengembalikan indeks tab tujuan (Ringkasan atau
-  /// Informasi Broker); kembali tanpa hasil → tetap di tab [from].
-  Future<void> _openKeyStats(TabController tabs, int from) async {
-    // Terasa seperti pindah tab: halaman masuk dari samping searah tab,
-    // strip tab ikut terbang.
-    final res = await pushTabPage<Object?>(
-      context,
-      (_) => KeyStatisticsPage(ticker: widget.ticker, fromDetail: true),
-      settings: RouteSettings(
-        name: AppRoutes.keyStats,
-        arguments: {'ticker': widget.ticker},
-      ),
-      dir: from > 1 ? -1 : 1,
-    );
-    if (!mounted) return;
-    // Pindah tab sebelum strip tab terbang balik, supaya indikatornya
-    // meluncur ke tab yang benar (jangan diam di tab Key Statistics kosong).
-    tabs.animateTo(res is int && res != 1 && res >= 0 && res < 3 ? res : from);
-
-    // Key Statistics memuat ulang data tanpa candle; muat lagi untuk chart,
-    // tapi setelah animasi kembali selesai (memuat = build ulang chart).
-    await routeSettled(context);
-    if (!mounted) return;
-    final p = context.read<StockDetailProvider>();
-    final range = _rangeIndex;
-    p
-        .loadAll(
-          widget.ticker,
-          candleInterval: _intervalForLabel(_ranges[range]),
-          candleLimit: _limitForLabel(_ranges[range]),
-        )
-        .then((_) => _chartShows(range));
-    p.startLive(wsBaseUrl: AppConfig.wsBaseUrl, symbol: widget.ticker);
-  }
-
   /// Candle timeframe [range] sudah termuat: bingkai chart mengikutinya.
   /// Diabaikan kalau user sudah memilih timeframe lain atau muatnya gagal
   /// (chart masih berisi candle lama).
@@ -208,10 +167,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
     return DefaultTabController(
       length: 3,
-      // Tab Key Statistics (1) halaman terpisah: TabBar hanya singgah sebentar.
       child: ExpandHeaderOnTabChange(
         outer: _outer,
-        ignore: const {1},
         child: Consumer<StockDetailProvider>(
           builder: (_, p, __) {
             // Abaikan data milik ticker lain (provider dipakai bersama).
@@ -452,55 +409,59 @@ class _StockDetailPageState extends State<StockDetailPage> {
                       ),
                     ),
                     SliverToBoxAdapter(child: SizedBox(height: 12)),
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: _TabBarHeader(
-                        KeyStatisticsPage.tabsHeroTag(widget.ticker),
-                        TabBar(
-                          onTap: (i) async {
-                            final controller = DefaultTabController.of(context);
-
-                            if (i == 1) {
-                              // TAB 1 → tetap buka halaman Key Stats terpisah
-                              // TabBar sudah memindah index ke 1 sebelum onTap dipanggil.
-                              final keep = controller.previousIndex == 1
-                                  ? 0
-                                  : controller.previousIndex;
-                              Future.microtask(
-                                () => controller.animateTo(keep),
-                              );
-
-                              await _openKeyStats(controller, keep);
-                            }
-
-                            // i == 0 dan i == 2: biarkan TabBarView jalan normal
-                            // _SummaryFromCandles (0) dan _BrokerTab (2)
-                          },
-                          isScrollable: false,
-                          tabs: const [
-                            Tab(text: 'Ringkasan'),
-                            Tab(text: 'Key Statistics'),
-                            Tab(text: 'Informasi Broker'),
-                          ],
+                    // Absorber: isi tiap tab (lewat SliverOverlapInjector)
+                    // dimulai di bawah strip tab tersemat, bukan di
+                    // belakangnya.
+                    SliverOverlapAbsorber(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(
+                        context,
+                      ),
+                      sliver: SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _TabBarHeader(
+                          TabBar(
+                            isScrollable: false,
+                            tabs: const [
+                              Tab(text: 'Ringkasan'),
+                              Tab(text: 'Key Statistics'),
+                              Tab(text: 'Informasi Broker'),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ],
+                  // Tiga tab sungguhan dalam satu halaman. Tiap tab tetap
+                  // hidup setelah dibuka (keep-alive): pindah tab tidak
+                  // memuat ulang data, dan filter/tanggal Broker tersimpan.
+                  // (Posisi gulir kembali ke atas karena header dibuka lagi
+                  // saat pindah tab, lihat ExpandHeaderOnTabChange.)
+                  // Geser kiri-kanan dimatikan supaya tidak bentrok dengan
+                  // tabel broker yang digeser menyamping.
                   body: TabBarView(
-                    // Tab Key Statistics dibuka sebagai halaman terpisah, isinya
-                    // di sini kosong; geser kiri-kanan akan mendarat di tab kosong.
                     physics: const NeverScrollableScrollPhysics(),
                     children: [
-                      _SummaryTab(
-                        provider: p,
-                        prevClose: prev,
-                        open: open,
-                        high: high,
-                        low: low,
+                      KeepAliveTab(
+                        child: _SummaryTab(
+                          provider: p,
+                          prevClose: prev,
+                          open: open,
+                          high: high,
+                          low: low,
+                        ),
                       ),
-                      const SizedBox.shrink(),
-                      // _BrokerTab(key: _brokerTabKey),
-                      const _BrokerTab(), // ✅ tanpa key
+                      KeepAliveTab(
+                        child: KeyStatisticsView(
+                          ticker: widget.ticker,
+                          nested: true,
+                        ),
+                      ),
+                      KeepAliveTab(
+                        child: BrokerSummaryView(
+                          ticker: widget.ticker,
+                          nested: true,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -699,647 +660,11 @@ class _StockHeader extends StatelessWidget {
 
 /* ---------- Chart, Segmented, Tabs ---------- */
 
-/* ===================== BROKER TAB ===================== */
-class _BrokerTab extends StatefulWidget {
-  const _BrokerTab({Key? key}) : super(key: key);
-  @override
-  State<_BrokerTab> createState() => _BrokerTabState();
-}
-
-class _BrokerTabState extends State<_BrokerTab> {
-  // 0=Broker Summary, 1=Informasi Broker
-  // int _mode = 1;
-  // int _mode = 0;
-  // 0=Semua, 1=Asing, 2=Domestik
-  int _investor = 0;
-  bool _net = true;
-
-  DateTime? _tradeDate; // null => latest by server
-  DateTime? _resolvedDate; // 👈 BARU: tanggal aktual dari response backend
-  String _ticker = '';
-
-  Future<List<BrokerSummaryRow>>? _futureRows;
-  Map<String, String> _brokerCat = const {}; // CODE -> category
-
-  // brand color (konsisten dgn halaman lain)
-  static const _localColor = Color(0xFFFFC107);
-  static const _foreignColor = Color(0xFFD32F2F);
-  static const _bumnColor = Color(0xFF00BCD4);
-
-  // void collapseToInfo() {
-  //   if (_mode != 1) setState(() => _mode = 1);
-  // }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-
-    // _ticker = (args?['ticker'] as String?) ?? '';
-    // _futureRows ??= _load();
-    // _warmBrokerCategories(); // fire & forget (untuk pewarnaan buyer)
-    // ambil dari parent StockDetailPage
-    final parent = context.findAncestorWidgetOfExactType<StockDetailPage>();
-
-    if (_ticker.isEmpty) {
-      _ticker = parent?.ticker ?? ''; // ✅ assign langsung, tanpa ??=
-    }
-    _futureRows ??= _load();
-    _warmBrokerCategories(); // pewarnaan broker
-  }
-
-  Future<void> _warmBrokerCategories() async {
-    try {
-      final svc = context.read<StocksService>();
-      // batas server 500
-      final list = await svc.listBrokers(limit: 500);
-      // final mapped = {
-      //   for (final e in list)
-      //     (e['code'] as String).toUpperCase(): (e['category'] as String? ?? ''),
-      // };
-      final mapped = {
-        for (final e in list)
-          (e['code'] as String).toUpperCase(): ((e['category'] as String? ?? '')
-              .toLowerCase()),
-      };
-      if (mounted) setState(() => _brokerCat = mapped);
-    } catch (_) {
-      // diam-diam saja; pewarnaan fallback ke hijau angka
-    }
-  }
-
-  // index dropdown -> jenis broker yang dikirim ke backend (broker_type)
-  static String _brokerTypeKey(int index) => switch (index) {
-    1 => 'foreign',
-    2 => 'local',
-    3 => 'bumn',
-    _ => 'all',
-  };
-
-  Future<List<BrokerSummaryRow>> _load() async {
-    final svc = context.read<StocksService>();
-    final rows = await svc.fetchBrokerSummary(
-      _ticker,
-      tradeDate:
-          _tradeDate, // null = backend yg resolve (coba hari ini dulu, else mundur)
-      // Filter jenis BROKER (kategori di tabel brokers). Dulu dikirim sebagai "investor"
-      // (jenis investor), jadi filter Lokal masih memuat broker asing seperti YU.
-      brokerType: _brokerTypeKey(_investor),
-      net: _net,
-      limit: 300,
-    );
-
-    // 👇 simpan tanggal ASLI yang dipakai backend, biar label selalu sinkron
-    if (mounted) {
-      setState(() {
-        _resolvedDate = rows.isNotEmpty ? rows.first.tradeDate : _tradeDate;
-      });
-    }
-    return rows;
-  }
-
-  Future<void> _refresh() async {
-    final f = _load();
-    setState(() {
-      _futureRows = f;
-    });
-    await f;
-  }
-
-  DateTime get _effectiveDate =>
-      // _tradeDate ?? DateTime.now().subtract(const Duration(days: 1));
-      _resolvedDate ?? _tradeDate ?? DateTime.now();
-
-  String get _rangeLabel {
-    final d = _effectiveDate;
-    final s = DateFormat('dd MMM yy').format(d);
-    return '$s - $s';
-  }
-
-  Color _buyerColor(String code, ColorScheme cs) {
-    switch (_brokerCat[code.toUpperCase()]) {
-      case 'local':
-        return _localColor;
-      case 'foreign':
-        return _foreignColor;
-      case 'bumn':
-        return _bumnColor;
-      default:
-        return Colors.greenAccent;
-    }
-  }
-
-  Color _sellerColor(String code, ColorScheme cs) {
-    switch (_brokerCat[code.toUpperCase()]) {
-      case 'local':
-        return _localColor;
-      case 'foreign':
-        return _foreignColor;
-      case 'bumn':
-        return _bumnColor;
-      default:
-        return Colors.redAccent;
-    }
-  }
-
-  String _fmtNum(num? v) {
-    if (v == null) return '-';
-    return NumberFormat.compactCurrency(decimalDigits: 0, symbol: '').format(v);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = Theme.of(context).textTheme;
-
-    Widget netToggle() {
-      return InkWell(
-        onTap: () {
-          setState(() => _net = !_net);
-          _refresh();
-        },
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: _net
-                ? cs.primary.withOpacity(.12)
-                : cs.surfaceVariant.withOpacity(.25),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: _net
-                  ? cs.primary.withOpacity(.30)
-                  : cs.outline.withOpacity(.25),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                _net ? Icons.toggle_on : Icons.toggle_off,
-                size: 20,
-                color: _net ? cs.primary : cs.onSurface.withOpacity(.5),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                'Net',
-                style: t.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: _net ? cs.primary : cs.onSurface.withOpacity(.75),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget investorDropdown() {
-      const labels = {0: 'Semua Broker', 1: 'Asing', 2: 'Lokal', 3: 'BUMN'};
-      return PopupMenuButton<int>(
-        initialValue: _investor,
-        onSelected: (v) {
-          setState(() => _investor = v);
-          _refresh();
-        },
-        itemBuilder: (context) => const [
-          PopupMenuItem(value: 0, child: Text('Semua Broker')),
-          PopupMenuItem(value: 1, child: Text('Asing')),
-          PopupMenuItem(value: 2, child: Text('Lokal')),
-          PopupMenuItem(value: 3, child: Text('BUMN')),
-        ],
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: cs.surfaceVariant.withOpacity(.25),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: cs.outline.withOpacity(.25)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                labels[_investor] ?? 'Semua Broker',
-                style: t.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface.withOpacity(.85),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.arrow_drop_down,
-                size: 18,
-                color: cs.onSurface.withOpacity(.6),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget datePill() => OutlinedButton.icon(
-      onPressed: () async {
-        final today = DateTime.now();
-        final picked = await showDatePicker(
-          context: context,
-          initialDate: _tradeDate ?? today.subtract(const Duration(days: 1)),
-          firstDate: DateTime(today.year - 5),
-          lastDate: today,
-        );
-        if (picked != null) {
-          setState(() => _tradeDate = picked);
-          _refresh();
-        }
-      },
-      icon: const Icon(Icons.calendar_today, size: 16),
-      label: Text(_rangeLabel, style: t.labelMedium),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 36),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-
-    return FutureBuilder<List<BrokerSummaryRow>>(
-      future: _futureRows,
-      builder: (context, snap) {
-        final loading = snap.connectionState == ConnectionState.waiting;
-        final error = snap.hasError;
-        final rows = snap.data ?? const <BrokerSummaryRow>[];
-
-        return ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          children: [
-            // ===== Baris: "Broker Summary" (teks statis) di kiri, "Lihat Daftar Broker" + tanggal di kanan =====
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(
-                  'Broker Summary',
-                  style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.daftarBroker),
-                  style: TextButton.styleFrom(
-                    padding:
-                        EdgeInsets.zero, // 👈 BARU — hilangkan padding default
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: Text(
-                    'Lihat Daftar Broker',
-                    style: TextStyle(color: cs.primary),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                investorDropdown(),
-                const SizedBox(width: 8),
-                // netToggle(),
-                Expanded(child: datePill()),
-              ],
-            ),
-            const SizedBox(height: 8),
-            // datePill(),
-            // netToggle(),
-            Align(
-              alignment: Alignment.centerRight,
-              child:
-                  netToggle(), // 👈 dibungkus Align, biar ukurannya sekecil kontennya
-            ),
-            const SizedBox(height: 12),
-
-            _summaryCard(
-              context,
-              rows,
-              loading: loading,
-              error: error,
-              onRetry: _refresh,
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  // ---------- Cards ----------
-
-  Widget _summaryCard(
-    BuildContext context,
-    List<BrokerSummaryRow> rows, {
-    required bool loading,
-    required bool error,
-    required Future<void> Function() onRetry,
-  }) {
-    final t = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-    final baseHead = t.labelLarge ?? t.bodyMedium ?? const TextStyle();
-    final head = baseHead.copyWith(fontWeight: FontWeight.w700);
-
-    const wCode = 46.0; // Lebar untuk kode (CC, AK)
-    const wNum = 64.0; // Lebar untuk angka (1.37M, 5.03K)
-    const gap = 16.0; // Jarak pembatas antara Buyer dan Seller
-    const padH = 14.0; // Padding horizontal kiri-kanan
-
-    // Total lebar konten = 364 (sangat pas untuk mayoritas layar HP modern)
-    const totalWidth = (wCode * 2) + (wNum * 4) + gap + (padH * 2);
-
-    Widget contentColumn() {
-      if (loading) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-          child: SizedBox(
-            width: totalWidth - (padH * 2), // Sesuaikan lebar skeleton
-            // Skeleton bersama (Shimmer + SkeletonBox): dulu kotak di sini
-            // diwarnai surfaceContainerHighest, yang di tema app sama dengan
-            // warna kartu, sehingga tabel tampak kosong selama memuat.
-            child: Shimmer(
-              child: Column(
-                children: List.generate(
-                  5,
-                  (i) => const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: SkeletonBox(height: 44, radius: 10),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      if (error) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
-          child: SizedBox(
-            width:
-                MediaQuery.of(context).size.width - 60, // Biar tetep di tengah
-            child: Column(
-              children: [
-                const Icon(Icons.warning_amber_rounded, size: 40),
-                const SizedBox(height: 8),
-                Text('Gagal memuat data', style: t.titleMedium),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Coba lagi'),
-                ),
-              ],
-            ),
-          ),
-        );
-      }
-
-      final top = rows.take(5).toList(); // Batasi 5 baris saja untuk ringkasan
-      if (top.isEmpty) {
-        return const Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: Center(child: Text('Tidak ada data')),
-        );
-      }
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // --- HEADER TABEL ---
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: padH, vertical: 12),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: wCode,
-                  child: Center(
-                    child: Text(_net ? 'Net Buy' : 'Buyer', style: head),
-                  ), // 👈 diubah
-                ),
-                SizedBox(
-                  width: wNum,
-                  child: Center(
-                    child: Text(_net ? 'Net Lot' : 'B.Lot', style: head),
-                  ), // 👈 diubah
-                ),
-                SizedBox(
-                  width: wNum,
-                  child: Center(child: Text('B.Avg', style: head)), // tetap
-                ),
-
-                const SizedBox(width: gap),
-
-                SizedBox(
-                  width: wCode,
-                  child: Center(
-                    child: Text(_net ? 'Net Sell' : 'Seller', style: head),
-                  ), // 👈 diubah
-                ),
-                SizedBox(
-                  width: wNum,
-                  child: Center(
-                    child: Text(_net ? 'Net Lot' : 'S.Lot', style: head),
-                  ), // 👈 diubah
-                ),
-                SizedBox(
-                  width: wNum,
-                  child: Center(child: Text('S.Avg', style: head)), // tetap
-                ),
-              ],
-            ),
-          ),
-
-          // --- DIVIDER ATAS ---
-          Container(
-            height: 1,
-            width: totalWidth,
-            color: cs.outline.withOpacity(.12),
-          ),
-
-          // --- BODY ROWS ---
-          ...top.asMap().entries.map((entry) {
-            final i = entry.key;
-            final r = entry.value;
-
-            final buyerNumStyle = t.bodyMedium?.copyWith(
-              color: Colors.greenAccent,
-              fontWeight: FontWeight.w700,
-            );
-            final sellerNumStyle = t.bodyMedium?.copyWith(
-              color: Colors.redAccent,
-              fontWeight: FontWeight.w700,
-            );
-            // Baris muncul bertahap dari atas setiap data baru tiba (dibuka
-            // pertama kali, ganti filter/tanggal, Net), karena saat memuat
-            // tabel diganti skeleton sehingga barisnya dibuat ulang.
-            return StaggerIn(
-              index: i,
-              offset: 10,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: padH,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        // SISI BUYER
-                        SizedBox(
-                          width: wCode,
-                          child: Center(
-                            // Dibungkus Center
-                            child: Text(
-                              r.buyerCode,
-                              style: t.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: _buyerColor(r.buyerCode, cs),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: wNum,
-                          child: Center(
-                            // Angka B.Lot fix warna HIJAU
-                            child: Text(_fmtNum(r.bLot), style: buyerNumStyle),
-                          ),
-                        ),
-                        SizedBox(
-                          width: wNum,
-                          child: Center(
-                            // Angka B.Avg fix warna HIJAU
-                            child: Text(
-                              formatPriceFull(r.bAvg),
-                              style: buyerNumStyle,
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(width: gap),
-
-                        // SISI SELLER
-                        SizedBox(
-                          width: wCode,
-                          child: Center(
-                            // Dibungkus Center
-                            child: Text(
-                              r.sellerCode,
-                              style: t.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: _sellerColor(r.sellerCode, cs),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: wNum,
-                          child: Center(
-                            // Angka S.Lot fix warna MERAH
-                            child: Text(_fmtNum(r.sLot), style: sellerNumStyle),
-                          ),
-                        ),
-                        SizedBox(
-                          width: wNum,
-                          child: Center(
-                            // Angka S.Avg fix warna MERAH
-                            child: Text(
-                              formatPriceFull(r.sAvg),
-                              style: sellerNumStyle,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // --- DIVIDER BAWAH ---
-                  if (i != top.length - 1)
-                    Container(
-                      height: 1,
-                      width: totalWidth,
-                      color: cs.outline.withOpacity(.06),
-                    ),
-                ],
-              ),
-            );
-          }).toList(),
-        ],
-      );
-    }
-
-    return Card(
-      elevation: 0,
-      color: cs.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Column(
-        children: [
-          // BUNGKUS TABEL DENGAN HORIZONTAL SCROLL
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics:
-                const BouncingScrollPhysics(), // Scroll halus gaya iOS/Android
-            child: contentColumn(),
-          ),
-
-          // TOMBOL EXPAND TETAP DI TENGAH (Di luar area scroll)
-          if (!loading && !error && rows.isNotEmpty) ...[
-            Divider(height: 1, color: cs.outline.withOpacity(.12)),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(0, 6, 0, 12),
-              child: IconButton(
-                onPressed: () async {
-                  final parent = context
-                      .findAncestorWidgetOfExactType<StockDetailPage>();
-                  final res = await Navigator.pushNamed(
-                    context,
-                    AppRoutes.brokerInfo,
-                    arguments: {
-                      'ticker': _ticker,
-                      'companyName': parent?.company ?? '',
-                      'logoUrl': parent?.logoUrl ?? '',
-                      'price': parent?.price,
-                      'change': parent?.change,
-                      'changePct': parent?.changePct,
-                      'tradeDate':
-                          _resolvedDate ??
-                          _tradeDate, // 👈 pakai hasil fix sebelumnya juga
-                      'brokerType': _brokerTypeKey(_investor),
-                      'net': _net,
-                    },
-                  );
-                  if (!context.mounted) return;
-                  // Tab yang dipilih di halaman Informasi Broker penuh.
-                  final tabs = DefaultTabController.maybeOf(context);
-                  if (tabs == null) return;
-                  if (res == 0) {
-                    tabs.animateTo(0);
-                  } else if (res == 1) {
-                    await context
-                        .findAncestorStateOfType<_StockDetailPageState>()
-                        ?._openKeyStats(tabs, 2);
-                  }
-                },
-                icon: Icon(Icons.expand_more, color: cs.primary),
-                tooltip: 'Lihat broker summary lengkap',
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 /* ---------- Pinned TabBar (Sliver header) ---------- */
 
 class _TabBarHeader extends SliverPersistentHeaderDelegate {
-  final Object _heroTag;
   final TabBar _tabBar;
-  _TabBarHeader(this._heroTag, this._tabBar);
+  _TabBarHeader(this._tabBar);
 
   @override
   Widget build(
@@ -1349,7 +674,7 @@ class _TabBarHeader extends SliverPersistentHeaderDelegate {
   ) {
     return Container(
       color: Theme.of(context).colorScheme.surface,
-      child: TabStripHero(tag: _heroTag, tabBar: _tabBar),
+      child: _tabBar,
     );
   }
 
@@ -2297,7 +1622,8 @@ class _SummaryTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // final cs = Theme.of(context).colorScheme;
-    return ListView(
+    return TabListView(
+      nested: true,
       padding: EdgeInsets.fromLTRB(
         16,
         12,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cuan_app/data/model/broker_summary_row.dart';
+import 'package:cuan_app/components/keep_alive_tab.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/broker_info_page.dart';
@@ -146,9 +147,9 @@ void main() {
       await t.tap(find.text('Asing'));
       await t.pump();
       expect(svc.summaryTypes.last, 'foreign');
-      // Halaman tidak diganti skeleton penuh: header & filter masih ada,
+      // Halaman tidak diganti skeleton penuh: judul & filter masih ada,
       // dan pill yang baru dipilih langsung tersorot.
-      expect(find.text('Bank BCA'), findsOneWidget);
+      expect(find.text('Informasi Broker • BBCA'), findsOneWidget);
       expect(_chipSelected(t, 'Asing'), isTrue);
       expect(_chipSelected(t, 'Semua'), isFalse);
       expect(find.byType(Shimmer), findsOneWidget); // skeleton di tempat tabel
@@ -157,6 +158,73 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('RX'), findsOneWidget);
       expect(find.text('YP'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  });
+
+  group('Tab Informasi Broker di detail saham', () {
+    testWidgets('pindah tab lalu kembali: filter tetap, tidak memuat ulang', (
+      t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(600, 1200));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final svc = _FakeStocks();
+      await t.pumpWidget(
+        Provider<StocksService>.value(
+          value: svc,
+          child: MaterialApp(
+            home: DefaultTabController(
+              length: 2,
+              child: Scaffold(
+                appBar: AppBar(
+                  bottom: const TabBar(
+                    tabs: [
+                      Tab(text: 'Ringkasan'),
+                      Tab(text: 'Broker'),
+                    ],
+                  ),
+                ),
+                body: const TabBarView(
+                  physics: NeverScrollableScrollPhysics(),
+                  children: [
+                    KeepAliveTab(child: Text('ISI RINGKASAN')),
+                    KeepAliveTab(child: BrokerSummaryView(ticker: 'BBCA')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(svc.summary, isEmpty); // tab broker belum dibuka
+
+      await t.tap(find.text('Broker'));
+      // Skeleton berkilau terus selama memuat: jangan pumpAndSettle di sini.
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(svc.summary, hasLength(1)); // dimuat saat tab pertama dibuka
+      svc.summary.last.complete(_rows(['YP']));
+      await t.pump();
+      svc.brokers.last.complete(const []);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Asing'));
+      await t.pump();
+      svc.summary.last.complete(_rows(['RX']));
+      await t.pump();
+      svc.brokers.last.complete(const []);
+      await t.pumpAndSettle();
+      expect(svc.summary, hasLength(2));
+
+      await t.tap(find.text('Ringkasan'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Broker'));
+      await t.pumpAndSettle();
+
+      // Tidak ada request baru; filter dan data terakhir masih di tempat.
+      expect(svc.summary, hasLength(2));
+      expect(_chipSelected(t, 'Asing'), isTrue);
+      expect(find.text('RX'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   });
