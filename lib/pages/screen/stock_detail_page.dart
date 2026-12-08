@@ -12,6 +12,7 @@ import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/expand_header_on_tab_change.dart';
 import 'package:cuan_app/components/tab_page_route.dart';
 import 'package:cuan_app/pages/screen/key_statistics_page.dart';
 import 'package:flutter/material.dart';
@@ -81,10 +82,14 @@ class _StockDetailPageState extends State<StockDetailPage> {
     });
   }
 
+  /// Scroll luar NestedScrollView (header harga + chart).
+  final ScrollController _outer = ScrollController();
+
   @override
   void dispose() {
     // Hanya tutup koneksi milik ticker halaman ini (lihat StockDetailProvider.stopLive).
     _detailProvider.stopLive(symbol: widget.ticker);
+    _outer.dispose();
     super.dispose();
   }
 
@@ -177,287 +182,312 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
     return DefaultTabController(
       length: 3,
-      child: Consumer<StockDetailProvider>(
-        builder: (_, p, __) {
-          // Abaikan data milik ticker lain (provider dipakai bersama).
-          final d =
-              p.detail?.ticker.toUpperCase() == widget.ticker.toUpperCase()
-              ? p.detail
-              : null;
+      // Tab Key Statistics (1) halaman terpisah: TabBar hanya singgah sebentar.
+      child: ExpandHeaderOnTabChange(
+        outer: _outer,
+        ignore: const {1},
+        child: Consumer<StockDetailProvider>(
+          builder: (_, p, __) {
+            // Abaikan data milik ticker lain (provider dipakai bersama).
+            final d =
+                p.detail?.ticker.toUpperCase() == widget.ticker.toUpperCase()
+                ? p.detail
+                : null;
 
-          // status naik/turun berdasarkan last vs prevClose (fallback ke prop yang dibawa)
-          final last = p.liveLast ?? d?.lastPrice;
-          final prev = d?.prevClose; // prevClose dari REST saja, stabil
-          final chg = p.liveChangePoint ?? ((last ?? 0) - (prev ?? 0));
-          final pct =
-              p.liveChangePct ?? _safeChangePct(last, prev) ?? widget.changePct;
+            // status naik/turun berdasarkan last vs prevClose (fallback ke prop yang dibawa)
+            final last = p.liveLast ?? d?.lastPrice;
+            final prev = d?.prevClose; // prevClose dari REST saja, stabil
+            final chg = p.liveChangePoint ?? ((last ?? 0) - (prev ?? 0));
+            final pct =
+                p.liveChangePct ??
+                _safeChangePct(last, prev) ??
+                widget.changePct;
 
-          final isUp = chg >= 0;
-          // final isUp = (last != null && prev != null)
-          //     ? (last - prev) >= 0
-          //     : widget.change >= 0;
-          final open = d?.openPrice;
-          final high = d?.highPrice;
-          final low = d?.lowPrice;
-          return Scaffold(
-            appBar: AppBar(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              scrolledUnderElevation: 0,
-              toolbarHeight: 64,
-              leading: IconButton(
-                icon: Icon(Icons.arrow_back, color: cs.onSurface),
-                onPressed: () => Navigator.pop(context),
-              ),
-              actions: [
-                IconButton(
-                  icon: Icon(Icons.search, color: cs.onSurface),
-                  // Sama dengan search di Home; saham yang dipilih menggantikan halaman ini
-                  // dan back dari sana langsung ke Home.
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const MarketSearchPage(backToHome: true),
+            final isUp = chg >= 0;
+            // final isUp = (last != null && prev != null)
+            //     ? (last - prev) >= 0
+            //     : widget.change >= 0;
+            final open = d?.openPrice;
+            final high = d?.highPrice;
+            final low = d?.lowPrice;
+            return Scaffold(
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                toolbarHeight: 64,
+                leading: IconButton(
+                  icon: Icon(Icons.arrow_back, color: cs.onSurface),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                actions: [
+                  IconButton(
+                    icon: Icon(Icons.search, color: cs.onSurface),
+                    // Sama dengan search di Home; saham yang dipilih menggantikan halaman ini
+                    // dan back dari sana langsung ke Home.
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            const MarketSearchPage(backToHome: true),
+                      ),
                     ),
                   ),
-                ),
-                Consumer<StocksProvider>(
-                  builder: (_, sp, __) {
-                    final inWatch = (sp.watchlist ?? const []).any(
-                      (it) =>
-                          it.ticker.toUpperCase() ==
-                          widget.ticker.toUpperCase(),
-                    );
-                    return IconButton(
-                      tooltip: inWatch
-                          ? 'Hapus dari Watchlist'
-                          : 'Tambah ke Watchlist',
-                      icon: Icon(
-                        inWatch ? Icons.star : Icons.star_border,
-                        color: inWatch ? const Color(0xFFFFC107) : cs.onSurface,
-                      ),
-                      onPressed: () async {
-                        try {
-                          await context.read<StocksProvider>().toggleWatchlist(
-                            widget.ticker,
-                            nowInWatchlist: inWatch,
-                          );
-                          // opsional: snackbar
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  inWatch
-                                      ? 'Dihapus dari Watchlist'
-                                      : 'Ditambahkan ke Watchlist',
+                  Consumer<StocksProvider>(
+                    builder: (_, sp, __) {
+                      final inWatch = (sp.watchlist ?? const []).any(
+                        (it) =>
+                            it.ticker.toUpperCase() ==
+                            widget.ticker.toUpperCase(),
+                      );
+                      return IconButton(
+                        tooltip: inWatch
+                            ? 'Hapus dari Watchlist'
+                            : 'Tambah ke Watchlist',
+                        icon: Icon(
+                          inWatch ? Icons.star : Icons.star_border,
+                          color: inWatch
+                              ? const Color(0xFFFFC107)
+                              : cs.onSurface,
+                        ),
+                        onPressed: () async {
+                          try {
+                            await context
+                                .read<StocksProvider>()
+                                .toggleWatchlist(
+                                  widget.ticker,
+                                  nowInWatchlist: inWatch,
+                                );
+                            // opsional: snackbar
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    inWatch
+                                        ? 'Dihapus dari Watchlist'
+                                        : 'Ditambahkan ke Watchlist',
+                                  ),
+                                  duration: const Duration(seconds: 1),
                                 ),
-                                duration: const Duration(seconds: 1),
-                              ),
-                            );
+                              );
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(e.toString())),
+                              );
+                            }
                           }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(e.toString())),
-                            );
-                          }
-                        }
-                      },
-                    );
-                  },
-                ),
-              ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(8),
-                child: Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: cs.outline.withOpacity(.12),
+                        },
+                      );
+                    },
+                  ),
+                ],
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(8),
+                  child: Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: cs.outline.withOpacity(.12),
+                  ),
                 ),
               ),
-            ),
 
-            // Skeleton juga di frame pertama (loadAll belum jalan) supaya data
-            // ticker sebelumnya tidak sempat tampil.
-            body:
-                d == null &&
-                    (p.loading ||
-                        p.currentTicker?.toUpperCase() !=
-                            widget.ticker.toUpperCase())
-                ? const StockDetailSkeleton()
-                : NestedScrollView(
-                    headerSliverBuilder: (context, _) => [
-                      SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                              child: _StockHeader(
-                                ticker: widget.ticker,
-                                company: d?.companyName ?? widget.company,
-                                price: (last ?? widget.price.toDouble())
-                                    .toInt(),
-                                // change: ((last ?? 0) - (prev ?? 0)).toInt(),
-                                // changePct:
-                                //     _safeChangePct(last, prev) ??
-                                //     widget.changePct,
-                                change: chg.toInt(),
-                                changePct: pct,
-                                logoUrl: widget.logoUrl,
+              // Skeleton juga di frame pertama (loadAll belum jalan) supaya data
+              // ticker sebelumnya tidak sempat tampil.
+              body:
+                  d == null &&
+                      (p.loading ||
+                          p.currentTicker?.toUpperCase() !=
+                              widget.ticker.toUpperCase())
+                  ? const StockDetailSkeleton()
+                  : NestedScrollView(
+                      controller: _outer,
+                      headerSliverBuilder: (context, _) => [
+                        SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  0,
+                                ),
+                                child: _StockHeader(
+                                  ticker: widget.ticker,
+                                  company: d?.companyName ?? widget.company,
+                                  price: (last ?? widget.price.toDouble())
+                                      .toInt(),
+                                  // change: ((last ?? 0) - (prev ?? 0)).toInt(),
+                                  // changePct:
+                                  //     _safeChangePct(last, prev) ??
+                                  //     widget.changePct,
+                                  change: chg.toInt(),
+                                  changePct: pct,
+                                  logoUrl: widget.logoUrl,
+                                ),
                               ),
-                            ),
 
-                            // === segmented range (tetap) ===
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              child: _SegmentRow(
-                                items: _ranges,
-                                selectedIndex: _rangeIndex,
-                                onSelected: (i) {
-                                  setState(() => _rangeIndex = i);
-                                  final interval = _intervalForLabel(
-                                    _ranges[i],
-                                  );
-                                  final limit = _limitForLabel(_ranges[i]);
-                                  context
-                                      .read<StockDetailProvider>()
-                                      .fetchCandles(interval, limit: limit);
-                                },
-                              ),
-                            ),
-                            // === CHART (pakai pilihan indikatornya) ===
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 10,
-                              ),
-                              child: Builder(
-                                builder: (context) {
-                                  if (p.candles.isNotEmpty) {
-                                    return _CandleChartCard(
-                                      ticker: widget.ticker,
-                                      candles: p.candles,
-                                      isUp: isUp,
-                                      isCandle: _isCandle,
-                                      currentRange: _ranges[_rangeIndex],
-                                      onToggleChartType: () {
-                                        setState(() {
-                                          _isCandle = !_isCandle;
-                                        });
-                                      },
-                                      showVol: _sub == 'VOL',
-                                      showRSI: _sub == 'RSI',
-                                      showMACD: _sub == 'MACD',
-                                      showMA: _overlay == 'MA',
-                                      showEMA: _overlay == 'EMA',
-                                      showBOLL: _overlay == 'BOLL',
+                              // === segmented range (tetap) ===
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: _SegmentRow(
+                                  items: _ranges,
+                                  selectedIndex: _rangeIndex,
+                                  onSelected: (i) {
+                                    setState(() => _rangeIndex = i);
+                                    final interval = _intervalForLabel(
+                                      _ranges[i],
                                     );
-                                  }
+                                    final limit = _limitForLabel(_ranges[i]);
+                                    context
+                                        .read<StockDetailProvider>()
+                                        .fetchCandles(interval, limit: limit);
+                                  },
+                                ),
+                              ),
+                              // === CHART (pakai pilihan indikatornya) ===
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
+                                child: Builder(
+                                  builder: (context) {
+                                    if (p.candles.isNotEmpty) {
+                                      return _CandleChartCard(
+                                        ticker: widget.ticker,
+                                        candles: p.candles,
+                                        isUp: isUp,
+                                        isCandle: _isCandle,
+                                        currentRange: _ranges[_rangeIndex],
+                                        onToggleChartType: () {
+                                          setState(() {
+                                            _isCandle = !_isCandle;
+                                          });
+                                        },
+                                        showVol: _sub == 'VOL',
+                                        showRSI: _sub == 'RSI',
+                                        showMACD: _sub == 'MACD',
+                                        showMA: _overlay == 'MA',
+                                        showEMA: _overlay == 'EMA',
+                                        showBOLL: _overlay == 'BOLL',
+                                      );
+                                    }
 
-                                  // kalau candle belum ada:
-                                  if (p.loading) {
+                                    // kalau candle belum ada:
+                                    if (p.loading) {
+                                      return Card(
+                                        elevation: 0,
+                                        color: cs.surface,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                        child: const ChartSkeleton(height: 220),
+                                      );
+                                    }
+
                                     return Card(
                                       elevation: 0,
                                       color: cs.surface,
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
                                       ),
-                                      child: const ChartSkeleton(height: 220),
-                                    );
-                                  }
-
-                                  return Card(
-                                    elevation: 0,
-                                    color: cs.surface,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const SizedBox(
-                                      height: 220,
-                                      child: Center(
-                                        child: Text('Belum ada data chart'),
+                                      child: const SizedBox(
+                                        height: 220,
+                                        child: Center(
+                                          child: Text('Belum ada data chart'),
+                                        ),
                                       ),
-                                    ),
-                                  );
-                                },
+                                    );
+                                  },
+                                ),
                               ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                              child: _IndicatorToolbar(
-                                overlaySelected: _overlay,
-                                subSelected: _sub,
-                                onOverlaySelect: (s) => setState(() {
-                                  _overlay = (_overlay == s) ? null : s;
-                                }),
-                                onSubSelect: (s) => setState(() {
-                                  _sub = (_sub == s) ? null : s;
-                                }),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  0,
+                                  16,
+                                  8,
+                                ),
+                                child: _IndicatorToolbar(
+                                  overlaySelected: _overlay,
+                                  subSelected: _sub,
+                                  onOverlaySelect: (s) => setState(() {
+                                    _overlay = (_overlay == s) ? null : s;
+                                  }),
+                                  onSubSelect: (s) => setState(() {
+                                    _sub = (_sub == s) ? null : s;
+                                  }),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SliverToBoxAdapter(child: SizedBox(height: 12)),
-                      SliverPersistentHeader(
-                        pinned: true,
-                        delegate: _TabBarHeader(
-                          KeyStatisticsPage.tabsHeroTag(widget.ticker),
-                          TabBar(
-                            onTap: (i) async {
-                              final controller = DefaultTabController.of(
-                                context,
-                              );
-
-                              if (i == 1) {
-                                // TAB 1 → tetap buka halaman Key Stats terpisah
-                                // TabBar sudah memindah index ke 1 sebelum onTap dipanggil.
-                                final keep = controller.previousIndex == 1
-                                    ? 0
-                                    : controller.previousIndex;
-                                Future.microtask(
-                                  () => controller.animateTo(keep),
-                                );
-
-                                await _openKeyStats(controller, keep);
-                              }
-
-                              // i == 0 dan i == 2: biarkan TabBarView jalan normal
-                              // _SummaryFromCandles (0) dan _BrokerTab (2)
-                            },
-                            isScrollable: false,
-                            tabs: const [
-                              Tab(text: 'Ringkasan'),
-                              Tab(text: 'Key Statistics'),
-                              Tab(text: 'Informasi Broker'),
                             ],
                           ),
                         ),
-                      ),
-                    ],
-                    body: TabBarView(
-                      // Tab Key Statistics dibuka sebagai halaman terpisah, isinya
-                      // di sini kosong; geser kiri-kanan akan mendarat di tab kosong.
-                      physics: const NeverScrollableScrollPhysics(),
-                      children: [
-                        _SummaryTab(
-                          provider: p,
-                          prevClose: prev,
-                          open: open,
-                          high: high,
-                          low: low,
+                        SliverToBoxAdapter(child: SizedBox(height: 12)),
+                        SliverPersistentHeader(
+                          pinned: true,
+                          delegate: _TabBarHeader(
+                            KeyStatisticsPage.tabsHeroTag(widget.ticker),
+                            TabBar(
+                              onTap: (i) async {
+                                final controller = DefaultTabController.of(
+                                  context,
+                                );
+
+                                if (i == 1) {
+                                  // TAB 1 → tetap buka halaman Key Stats terpisah
+                                  // TabBar sudah memindah index ke 1 sebelum onTap dipanggil.
+                                  final keep = controller.previousIndex == 1
+                                      ? 0
+                                      : controller.previousIndex;
+                                  Future.microtask(
+                                    () => controller.animateTo(keep),
+                                  );
+
+                                  await _openKeyStats(controller, keep);
+                                }
+
+                                // i == 0 dan i == 2: biarkan TabBarView jalan normal
+                                // _SummaryFromCandles (0) dan _BrokerTab (2)
+                              },
+                              isScrollable: false,
+                              tabs: const [
+                                Tab(text: 'Ringkasan'),
+                                Tab(text: 'Key Statistics'),
+                                Tab(text: 'Informasi Broker'),
+                              ],
+                            ),
+                          ),
                         ),
-                        const SizedBox.shrink(),
-                        // _BrokerTab(key: _brokerTabKey),
-                        const _BrokerTab(), // ✅ tanpa key
                       ],
+                      body: TabBarView(
+                        // Tab Key Statistics dibuka sebagai halaman terpisah, isinya
+                        // di sini kosong; geser kiri-kanan akan mendarat di tab kosong.
+                        physics: const NeverScrollableScrollPhysics(),
+                        children: [
+                          _SummaryTab(
+                            provider: p,
+                            prevClose: prev,
+                            open: open,
+                            high: high,
+                            low: low,
+                          ),
+                          const SizedBox.shrink(),
+                          // _BrokerTab(key: _brokerTabKey),
+                          const _BrokerTab(), // ✅ tanpa key
+                        ],
+                      ),
                     ),
-                  ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
