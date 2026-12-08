@@ -1,5 +1,6 @@
 import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/gradient_text.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:flutter/material.dart';
 
@@ -26,7 +27,7 @@ class LaunchPage extends StatelessWidget {
     final isLight = theme.brightness == Brightness.light;
 
     final welcomeStyle = tt.titleLarge?.copyWith(
-      color: cs.onBackground.withValues(alpha: 0.95),
+      color: cs.onSurface.withValues(alpha: 0.95),
       fontWeight: FontWeight.w600,
     );
 
@@ -47,76 +48,108 @@ class LaunchPage extends StatelessWidget {
               ],
             );
 
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 60),
+      duration: const Duration(milliseconds: 420),
+      offset: 12,
+      child: child,
+    );
+
     return Scaffold(
       body: SafeArea(
         child: Stack(
           children: [
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Image.asset(
-                      "assets/splash/logo.png",
-                      height: 120,
-                      errorBuilder: (_, __, ___) => const SizedBox(height: 120),
-                    ),
-                    const SizedBox(height: 36),
-
-                    Text(
-                      "Selamat datang di",
-                      textAlign: TextAlign.center,
-                      style: welcomeStyle,
-                    ),
-                    const SizedBox(height: 6),
-
-                    GradientText(
-                      "Cuan Mobile",
-                      gradient: cuanGradient,
-                      style: cuanAppStyle,
-                    ),
-
-                    const SizedBox(height: 44),
-
-                    // LOGIN: gradien teal
-                    AppButton(
-                      label: "Login",
-                      fontSize: 20,
-                      onPressed: () =>
-                          Navigator.pushNamed(context, AppRoutes.login),
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Divider(indent: 50, endIndent: 10),
+            // A23: di HP mendatar / layar pendek isinya bisa digulir.
+            LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 40.0,
+                          vertical: 56,
                         ),
-                        Text(
-                          "atau",
-                          style: tt.bodyMedium?.copyWith(
-                            color: cs.onBackground.withValues(alpha: 0.6),
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            enter(
+                              Image.asset(
+                                "assets/splash/logo.png",
+                                height: 120,
+                                errorBuilder: (_, __, ___) =>
+                                    const SizedBox(height: 120),
+                              ),
+                            ),
+                            const SizedBox(height: 36),
+                            enter(
+                              Text(
+                                "Selamat datang di",
+                                textAlign: TextAlign.center,
+                                style: welcomeStyle,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            enter(
+                              GradientText(
+                                "Cuan Mobile",
+                                gradient: cuanGradient,
+                                style: cuanAppStyle,
+                              ),
+                            ),
+                            const SizedBox(height: 44),
+                            enter(
+                              AppButton(
+                                label: "Masuk",
+                                fontSize: 20,
+                                onPressed: () => Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.login,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            enter(
+                              Row(
+                                children: [
+                                  const Expanded(
+                                    child: Divider(indent: 50, endIndent: 10),
+                                  ),
+                                  Text(
+                                    "atau",
+                                    style: tt.bodyMedium?.copyWith(
+                                      color: cs.onSurface.withValues(
+                                        alpha: 0.6,
+                                      ),
+                                    ),
+                                  ),
+                                  const Expanded(
+                                    child: Divider(indent: 10, endIndent: 50),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            enter(
+                              AppButton.secondary(
+                                label: "Daftar",
+                                fontSize: 20,
+                                onPressed: () => Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.register,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const Expanded(
-                          child: Divider(indent: 10, endIndent: 50),
-                        ),
-                      ],
+                      ),
                     ),
-
-                    const SizedBox(height: 18),
-
-                    // DAFTAR: border gradien + background beda untuk light/dark
-                    AppButton.secondary(
-                      label: "Daftar",
-                      fontSize: 20,
-                      onPressed: () =>
-                          Navigator.pushNamed(context, AppRoutes.register),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -152,7 +185,7 @@ class LaunchPage extends StatelessWidget {
               top: 16,
               child: IconButton(
                 tooltip: 'Bantuan',
-                icon: Icon(Icons.help_outline, color: cs.onBackground),
+                icon: Icon(Icons.help_outline, color: cs.onSurface),
                 onPressed: () => Navigator.pushNamed(context, AppRoutes.help),
               ),
             ),

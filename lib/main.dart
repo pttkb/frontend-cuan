@@ -20,6 +20,7 @@ import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:provider/provider.dart';
@@ -155,6 +156,11 @@ class MyApp extends StatelessWidget {
           ? Duration.zero
           : const Duration(milliseconds: 250),
       themeAnimationCurve: Curves.easeInOut,
+      // Teks bawaan Flutter (tooltip "Kembali", kalender, menu salin/tempel)
+      // dalam bahasa Indonesia, mengikuti isi app.
+      locale: const Locale('id'),
+      supportedLocales: const [Locale('id')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       initialRoute: AppRoutes.splash,
       routes: AppRoutes.pages, // settings route bisa const SettingsPage()
       // Ikon status bar untuk halaman tanpa AppBar; AppBar memakai tema sendiri.

@@ -56,6 +56,10 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Ada sesi tersimpan di HP (tanpa bertanya ke server). Dipakai splash
+  /// kalau server lambat: buka app dari sesi lokal, profil menyusul.
+  Future<bool> hasLocalSession() => _hasSession();
+
   Future<bool> _hasSession() async {
     try {
       final refresh = await _storage.getRefresh();
@@ -89,29 +93,13 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // return (challengeId, expiresIn) kalau sukses; null kalau gagal
-  // Future<(String, int)?> requestOtp(OtpVerificationType type) async {
-  //   try {
-  //     final res = await _auth.requestOtp(
-  //       type == OtpVerificationType.whatsapp ? 'whatsapp' : 'email',
-  //     );
-  //     // misal service balikin {challengeId, expiresIn}
-  //     return (res.challengeId, res.expiresIn);
-  //   } catch (_) {
-  //     return null;
-  //   }
-  // }
-
-  Future<(String, int, String?)?> requestOtp(OtpVerificationType type) async {
-    try {
-      final kind = (type == OtpVerificationType.whatsapp)
-          ? 'whatsapp'
-          : 'email';
-      final c = await _auth.requestOtp(kind);
-      return (c.challengeId, c.expiresIn, c.codeDev);
-    } catch (_) {
-      return null;
-    }
+  /// Minta kode OTP: (challengeId, berlaku berapa detik, kode dev).
+  /// Galat dilempar (mis. 429 "Tunggu 20 detik…") supaya halaman bisa
+  /// menampilkan pesan backend dan menghitung mundur dari Retry-After.
+  Future<(String, int, String?)> requestOtp(OtpVerificationType type) async {
+    final kind = (type == OtpVerificationType.whatsapp) ? 'whatsapp' : 'email';
+    final c = await _auth.requestOtp(kind);
+    return (c.challengeId, c.expiresIn, c.codeDev);
   }
 
   /// Verifikasi OTP → simpan token via service; refresh profil biar state terisi.
@@ -152,46 +140,68 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Kembalikan null jika sukses; string pesan jika gagal.
-  Future<String?> submitRegister({
+  /// Daftar, lalu (kalau [autoLogin]) langsung masuk supaya bisa lanjut OTP.
+  ///
+  /// - `error` null: berhasil.
+  /// - `registered` true tapi `error` terisi: akun SUDAH dibuat, hanya masuk
+  ///   otomatis yang gagal -> arahkan ke halaman Masuk dengan [email] terisi
+  ///   (jangan minta daftar ulang: email itu sekarang sudah terdaftar).
+  Future<({String? error, bool registered, String? email})> submitRegister({
     required String password,
     String? username,
     String? birthPlace,
     String? birthDate, // "YYYY-MM-DD"
     String? domicile,
-    bool autoLogin = false, // optional: auto-login setelah register
+    bool autoLogin = false,
   }) async {
     if (_regName == null || _regEmail == null || _regPhoneE164 == null) {
-      return 'Data pendaftaran belum lengkap.';
+      return (
+        error: 'Data pendaftaran belum lengkap.',
+        registered: false,
+        email: null,
+      );
     }
 
+    final email = _regEmail!;
     _loading = true;
     notifyListeners();
     try {
-      final req = RegisterRequest(
-        name: _regName!,
-        email: _regEmail!,
-        phone: _regPhoneE164!,
-        password: password,
-        username: username,
-        birthPlace: birthPlace,
-        birthDate: birthDate,
-        domicile: domicile,
-      );
-      await _auth.register(req);
-
-      // OPTIONAL: auto login setelah register
-      if (autoLogin) {
-        final otp = await _auth.login(email: _regEmail!, password: password);
-        _otpEmail = _regEmail;
-        _otpPhone = otp.phone;
+      try {
+        await _auth.register(
+          RegisterRequest(
+            name: _regName!,
+            email: email,
+            phone: _regPhoneE164!,
+            password: password,
+            username: username,
+            birthPlace: birthPlace,
+            birthDate: birthDate,
+            domicile: domicile,
+          ),
+        );
+      } catch (e) {
+        return (
+          error: friendlyError(e, fallback: 'Gagal daftar. Coba lagi.'),
+          registered: false,
+          email: email,
+        );
       }
+      resetRegisterDraft();
 
-      resetRegisterDraft(); // bereskan draft
-      return null; // sukses
-    } catch (e) {
-      // Mis. auto-login gagal: jangan tampilkan "DioException [...]" mentah.
-      return friendlyError(e, fallback: 'Gagal daftar. Coba lagi.');
+      if (autoLogin) {
+        try {
+          final otp = await _auth.login(email: email, password: password);
+          _otpEmail = email;
+          _otpPhone = otp.phone;
+        } catch (e) {
+          return (
+            error: friendlyError(e, fallback: 'Belum bisa masuk otomatis.'),
+            registered: true,
+            email: email,
+          );
+        }
+      }
+      return (error: null, registered: true, email: email);
     } finally {
       _loading = false;
       notifyListeners();

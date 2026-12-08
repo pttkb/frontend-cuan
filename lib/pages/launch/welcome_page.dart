@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:cuan_app/components/default_avatar.dart';
-import 'package:cuan_app/components/gradient_text.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +28,6 @@ class _WelcomePageState extends State<WelcomePage> {
 
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
     // tampil 1.8 detik lalu ke MainPage
     _t = Timer(const Duration(milliseconds: 1800), () {
@@ -65,35 +64,55 @@ class _WelcomePageState extends State<WelcomePage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // avatar
                 // belum ada fitur ubah foto: avatarUrl null -> foto profil bawaan
-                widget.avatarUrl != null
-                    ? CircleAvatar(
-                        radius: 44,
-                        backgroundColor: cs.surfaceVariant,
-                        backgroundImage: NetworkImage(widget.avatarUrl!),
-                      )
-                    : const DefaultAvatar(radius: 44),
+                StaggerIn(
+                  index: 0,
+                  duration: const Duration(milliseconds: 420),
+                  child: widget.avatarUrl != null
+                      ? CircleAvatar(
+                          radius: 44,
+                          backgroundColor: cs.surfaceContainerHighest,
+                          backgroundImage: NetworkImage(widget.avatarUrl!),
+                        )
+                      : const DefaultAvatar(radius: 44),
+                ),
                 const SizedBox(height: 24),
-                // "Halo, User" (User ber-gradient)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Halo, ',
-                      style: tt.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: cs.onBackground,
-                      ),
+                // A19: nama panjang turun ke baris kedua, tidak terpotong / overflow.
+                StaggerIn(
+                  index: 1,
+                  step: const Duration(milliseconds: 120),
+                  duration: const Duration(milliseconds: 420),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final style = tt.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurface,
+                        );
+                        return Text.rich(
+                          TextSpan(
+                            style: style,
+                            children: [
+                              const TextSpan(text: 'Halo, '),
+                              TextSpan(
+                                text: name.isEmpty ? 'User' : name,
+                                style: TextStyle(
+                                  foreground: Paint()
+                                    ..shader = _brand.createShader(
+                                      Rect.fromLTWH(0, 0, box.maxWidth, 40),
+                                    ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        );
+                      },
                     ),
-                    GradientText(
-                      name.isEmpty ? 'User' : name,
-                      gradient: _brand,
-                      style: tt.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),

@@ -1,13 +1,21 @@
-import 'package:cuan_app/components/auth_switch_link.dart';
-import 'package:cuan_app/providers/auth_provider.dart';
-import 'package:flutter/material.dart';
-import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/auth_switch_link.dart';
+import 'package:cuan_app/components/auth_banners.dart';
+import 'package:cuan_app/components/shake.dart';
+import 'package:cuan_app/components/stagger_in.dart';
+import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/pages/launch/forgot_password_page.dart';
+import 'package:cuan_app/pages/launch/otp_insert_page.dart';
+import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/utils/form_styles.dart';
+import 'package:cuan_app/utils/mask.dart';
 import 'package:cuan_app/utils/validators.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+/// Halaman Masuk. Argumen route (opsional): `email` untuk mengisi email
+/// (dari Daftar), `notice` untuk pesan di atas form.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -17,18 +25,36 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
-
-  // Controller
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-
-  // Focus & Field keys (untuk validasi saat blur/focus lost)
   final _emailFocus = FocusNode();
   final _passwordFocus = FocusNode();
-  final _emailFieldKey = GlobalKey<FormFieldState<String>>();
-  final _passwordFieldKey = GlobalKey<FormFieldState<String>>();
 
   bool _isPasswordVisible = false;
+  bool _submitting = false;
+  String? _error; // galat dari server, tampil di atas tombol
+  String? _notice;
+  int _shake = 0;
+  bool _hydrated = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_hydrated) return;
+    _hydrated = true;
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is Map) {
+      final email = args['email'];
+      if (email is String && email.isNotEmpty) {
+        _emailController.text = email;
+        // email sudah terisi: langsung ke password
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _passwordFocus.requestFocus();
+        });
+      }
+      _notice = args['notice'] as String?;
+    }
+  }
 
   @override
   void dispose() {
@@ -37,19 +63,6 @@ class _LoginPageState extends State<LoginPage> {
     _emailFocus.dispose();
     _passwordFocus.dispose();
     super.dispose();
-  }
-
-  // Gradients
-
-  // helper compose validator
-  String? Function(String?) _v(List<String? Function(String?)> vs) {
-    return (v) {
-      for (final fn in vs) {
-        final res = fn(v);
-        if (res != null) return res;
-      }
-      return null;
-    };
   }
 
   // Lupa password -> halaman isi email (email yang sudah diketik di sini ikut terbawa)
@@ -63,39 +76,35 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
-  bool _submitting = false;
-
-  void _submit() async {
+  Future<void> _submit() async {
     if (_submitting) return; // cegah terkirim dua kali
-    // Paksa validasi semua field saat tombol ditekan
-    final ok = _formKey.currentState?.validate() ?? false;
-    if (!ok) return;
+    setState(() => _error = null);
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final email = _emailController.text.trim();
-    final password = _passwordController.text;
-
-    // panggil provider
     final auth = context.read<AuthProvider>();
     setState(() => _submitting = true);
-    final err = await auth.login(email, password);
-
+    final err = await auth.login(email, _passwordController.text);
     if (!mounted) return;
     setState(() => _submitting = false);
 
     if (err == null) {
-      // Kontak OTP (email + nomor tersamar) dibaca halaman berikutnya dari AuthProvider.
+      // A7: kode OTP langsung dikirim ke email di halaman berikutnya.
       Navigator.pushReplacementNamed(
         context,
-        AppRoutes.otpMetode,
-        arguments: {'email': email},
+        AppRoutes.otpInsert,
+        arguments: {
+          'type': OtpVerificationType.email,
+          'contact': maskEmail(email),
+        },
       );
-      // kalau ingin ke home: ganti AppRoutes.main -> AppRoutes.home
     } else {
-      // tampilkan error ramah
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _error = err;
+        _shake++;
+      });
     }
-    // debugPrint("Login with $email / $password");
-    // Navigator.pushNamed(context, AppRoutes.otpMetode);
   }
 
   @override
@@ -103,138 +112,121 @@ class _LoginPageState extends State<LoginPage> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
+    final iconColor = cs.onSurface.withValues(alpha: .7);
+
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 40),
+      duration: const Duration(milliseconds: 320),
+      offset: 10,
+      child: child,
+    );
 
     return Scaffold(
-      // AppBar hanya ikon back
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        // Back hanya kalau ada halaman sebelumnya; kalau Login jadi halaman
+        // Back hanya kalau ada halaman sebelumnya; kalau Masuk jadi halaman
         // pertama (mis. sesi habis), pop akan menyisakan layar hitam.
-        automaticallyImplyLeading: false,
-        leading: Navigator.canPop(context)
-            ? IconButton(
-                tooltip: 'Kembali',
-                icon: Icon(Icons.arrow_back, color: cs.onBackground),
-                onPressed: () => Navigator.maybePop(context),
-              )
-            : null,
+        automaticallyImplyLeading: Navigator.canPop(context),
       ),
-
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 4),
-            Text(
-              "Masuk",
-              style: tt.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: cs.onBackground,
+            enter(
+              Text(
+                'Masuk',
+                style: tt.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              "Masuk atau daftar hanya dalam beberapa langkah mudah.",
-              style: tt.bodyMedium?.copyWith(
-                color: cs.onBackground.withValues(alpha: .6),
+            enter(
+              Text(
+                'Masuk dengan email dan password akun Cuan kamu.',
+                style: tt.bodyMedium?.copyWith(
+                  color: cs.onSurface.withValues(alpha: .65),
+                ),
               ),
             ),
+            if (_notice != null) ...[
+              const SizedBox(height: 16),
+              enter(NoticeBanner(text: _notice!)),
+            ],
             const SizedBox(height: 28),
 
-            // ===== FORM (tanpa autovalidate) =====
             Form(
               key: _formKey,
-              autovalidateMode: AutovalidateMode.disabled,
               child: AutofillGroup(
                 child: Column(
                   children: [
-                    // Email (validasi saat blur)
-                    Focus(
-                      focusNode: _emailFocus,
-                      onFocusChange: (hasFocus) {
-                        if (!hasFocus) {
-                          _emailFieldKey.currentState?.validate();
-                        }
-                      },
-                      child: TextFormField(
-                        key: _emailFieldKey,
+                    enter(
+                      TextFormField(
                         controller: _emailController,
+                        focusNode: _emailFocus,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         autofillHints: const [AutofillHints.email],
-                        textCapitalization: TextCapitalization.none,
                         enableSuggestions: false,
                         autocorrect: false,
+                        onChanged: (_) {
+                          if (_error != null) setState(() => _error = null);
+                        },
+                        onFieldSubmitted: (_) => _passwordFocus.requestFocus(),
                         decoration: formDecoration(
                           context,
-                          label: "Email",
-                          prefix: Icon(
-                            Icons.email_outlined,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: .7),
-                          ),
+                          label: 'Email',
+                          hint: 'nama@email.com',
+                          prefix: Icon(Icons.email_outlined, color: iconColor),
                         ),
-                        validator: _v([
-                          Validators.required(),
-                          Validators.email(),
-                        ]),
+                        validator: (v) =>
+                            Validators.required()(v) ?? Validators.email()(v),
                       ),
                     ),
                     const SizedBox(height: 16),
-
-                    // Password (validasi saat blur)
-                    Focus(
-                      focusNode: _passwordFocus,
-                      onFocusChange: (hasFocus) {
-                        if (!hasFocus) {
-                          _passwordFieldKey.currentState?.validate();
-                        }
-                      },
-                      child: TextFormField(
-                        key: _passwordFieldKey,
+                    enter(
+                      TextFormField(
                         controller: _passwordController,
+                        focusNode: _passwordFocus,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
                         autofillHints: const [AutofillHints.password],
                         obscureText: !_isPasswordVisible,
                         textInputAction: TextInputAction.done,
+                        onChanged: (_) {
+                          if (_error != null) setState(() => _error = null);
+                        },
                         onFieldSubmitted: (_) => _submit(),
                         decoration: formDecoration(
                           context,
-                          label: "Password",
-                          prefix: Icon(
-                            Icons.lock_outline,
-                            color: cs.onSurface.withValues(alpha: .7),
-                          ),
-                          suffix: IconButton(
-                            tooltip: _isPasswordVisible
-                                ? 'Sembunyikan'
-                                : 'Tampilkan',
-                            icon: Icon(
-                              _isPasswordVisible
-                                  ? Icons.visibility_off
-                                  : Icons.visibility,
-                              color: cs.onSurface.withValues(alpha: .7),
-                            ),
+                          label: 'Password',
+                          hint: 'Password kamu',
+                          prefix: Icon(Icons.lock_outline, color: iconColor),
+                          suffix: PasswordVisibilityToggle(
+                            visible: _isPasswordVisible,
                             onPressed: () => setState(
                               () => _isPasswordVisible = !_isPasswordVisible,
                             ),
                           ),
                         ),
-                        validator: _v([
-                          Validators.required('Wajib diisi'),
-                          Validators.minLength(8, 'Password'),
-                        ]),
+                        validator: (v) =>
+                            Validators.required()(v) ??
+                            Validators.minLength(8, 'Password')(v),
                       ),
                     ),
-
-                    // Lupa password -> halaman Lupa Password -> pop-up konfirmasi -> halaman berhasil
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _forgotPassword,
-                        child: const Text('Lupa password?'),
+                    enter(
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _forgotPassword,
+                          child: const Text('Lupa password?'),
+                        ),
                       ),
                     ),
                   ],
@@ -242,22 +234,38 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
 
-            const SizedBox(height: 32),
-
-            // ===== Button =====
-            AppButton(
-              label: "Masuk",
-              loadingLabel: "Memeriksa…",
-              loading: _submitting,
-              fontSize: 18,
-              onPressed: _submit,
+            // Galat dari server (password salah, akun dikunci, offline).
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              child: _error == null
+                  ? const SizedBox(width: double.infinity, height: 20)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 16),
+                      child: Shake(
+                        trigger: _shake,
+                        child: AuthErrorBanner(text: _error!),
+                      ),
+                    ),
             ),
-
             const SizedBox(height: 12),
-            AuthSwitchLink(
-              question: 'Belum punya akun?',
-              action: 'Daftar',
-              routeName: AppRoutes.register,
+
+            enter(
+              AppButton(
+                label: 'Masuk',
+                loadingLabel: 'Memeriksa…',
+                loading: _submitting,
+                fontSize: 18,
+                onPressed: _submit,
+              ),
+            ),
+            const SizedBox(height: 12),
+            enter(
+              const AuthSwitchLink(
+                question: 'Belum punya akun?',
+                action: 'Daftar',
+                routeName: AppRoutes.register,
+              ),
             ),
             const SizedBox(height: 24),
           ],

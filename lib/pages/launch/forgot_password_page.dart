@@ -1,31 +1,31 @@
+import 'dart:async';
+
 import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/auth_banners.dart';
+import 'package:cuan_app/components/shake.dart';
+import 'package:cuan_app/components/stagger_in.dart';
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/utils/form_styles.dart';
+import 'package:cuan_app/utils/mask.dart';
 import 'package:cuan_app/utils/validators.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-/// Alur lupa password (sesuai desain):
-/// Login -> "Lupa password?" -> halaman Lupa Password (isi email; email tidak terdaftar diberi tahu)
-/// -> pop-up konfirmasi -> "Ya, saya setuju" -> backend kirim link atur ulang password ke email
-/// -> halaman berhasil -> "Kembali" -> halaman login.
+/// Link atur ulang berlaku berapa menit (PASSWORD_RESET_EXPIRE_MINUTES di backend).
+const kResetLinkMinutes = 30;
+
+/// Backend tidak mengirim email reset lagi untuk email yang sama dalam 60 detik.
+const kResetResendCooldown = 60;
+
+/// Alur lupa password:
+/// Masuk -> "Lupa password?" -> isi email -> Kirim (langsung, tanpa pop-up)
+/// -> "Link sudah dikirim" (berlaku 30 menit, cek Spam, kirim ulang) -> Kembali ke Masuk.
 /// Password baru dibuat di halaman web dari link di email, bukan di dalam app.
-
-String _networkMessage(DioException e) {
-  final offline =
-      e.type == DioExceptionType.connectionError ||
-      e.type == DioExceptionType.connectionTimeout ||
-      e.type == DioExceptionType.receiveTimeout;
-  return offline
-      ? 'Tidak bisa terhubung ke server. Periksa koneksi internet kamu.'
-      : 'Gagal mengirim permintaan. Silakan coba lagi.';
-}
-
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key, this.initialEmail});
 
-  /// Email yang sudah diketik di halaman login, biar user tidak perlu mengetik ulang
+  /// Email yang sudah diketik di halaman Masuk, supaya tidak perlu mengetik ulang.
   final String? initialEmail;
 
   @override
@@ -38,80 +38,141 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     text: widget.initialEmail ?? '',
   );
 
-  bool _checking = false;
-  String? _emailError; // mis. "Email tidak terdaftar" (dari server)
+  bool _sending = false;
+  String? _emailError; // "Email tidak terdaftar" (dari server)
+  String? _error; // galat jaringan / server
+  int _shake = 0;
+
+  String? _sentTo; // terisi = layar "Link sudah dikirim"
+  int _resendLeft = 0;
+  Timer? _timer;
 
   @override
   void dispose() {
+    _timer?.cancel();
     _emailController.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (_checking) return;
-    setState(() => _emailError = null);
-    final ok = _formKey.currentState?.validate() ?? false;
-    if (!ok) return;
-
-    final email = _emailController.text.trim();
-    setState(() => _checking = true);
-    bool registered;
-    try {
-      registered = await context.read<AuthService>().isEmailRegistered(email);
-    } on DioException catch (e) {
+  void _startCooldown() {
+    _timer?.cancel();
+    setState(() => _resendLeft = kResetResendCooldown);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return;
-      setState(() => _checking = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_networkMessage(e))));
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _checking = false);
+      setState(() => _resendLeft--);
+      if (_resendLeft <= 0) t.cancel();
+    });
+  }
 
-    if (!registered) {
-      setState(
-        () => _emailError =
-            'Email tidak terdaftar. Mohon periksa kembali email Anda.',
-      );
-      return;
-    }
+  Future<void> _submit() async {
+    if (_sending) return;
+    setState(() {
+      _emailError = null;
+      _error = null;
+    });
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    await _send(_emailController.text.trim(), resend: false);
+  }
 
-    final sent = await showForgotPasswordConfirm(context, email);
-    if (sent == true && mounted) {
-      // Ganti halaman ini dengan halaman berhasil -> "Kembali" langsung ke halaman login
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const ForgotPasswordSentPage()),
+  Future<void> _send(String email, {required bool resend}) async {
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final auth = context.read<AuthService>();
+    try {
+      if (!resend) {
+        // Email tidak terdaftar diberi tahu (akun staf juga dianggap tidak terdaftar).
+        final registered = await auth.isEmailRegistered(email);
+        if (!mounted) return;
+        if (!registered) {
+          setState(() {
+            _emailError = 'Email ini belum terdaftar. Periksa lagi ejaannya.';
+            _shake++;
+          });
+          return;
+        }
+      }
+      await auth.forgotPassword(email);
+      if (!mounted) return;
+      setState(() => _sentTo = email);
+      _startCooldown();
+      if (resend) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Link baru sudah dikirim.')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final msg = friendlyError(
+        e,
+        fallback: 'Link belum bisa dikirim. Coba lagi.',
       );
+      if (resend) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(msg)));
+      } else {
+        setState(() {
+          _error = msg;
+          _shake++;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Scaffold(
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
+      body: AnimatedSwitcher(
+        duration: reduce ? Duration.zero : const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, anim) => FadeTransition(
+          opacity: anim,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, .04),
+              end: Offset.zero,
+            ).animate(anim),
+            child: child,
+          ),
+        ),
+        child: _sentTo == null ? _form(context) : _sent(context, _sentTo!),
+      ),
+    );
+  }
+
+  Widget _form(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: cs.onSurface),
-          onPressed: () => Navigator.pop(context),
-        ),
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 40),
+      duration: const Duration(milliseconds: 320),
+      offset: 10,
+      child: child,
+    );
+
+    return SingleChildScrollView(
+      key: const ValueKey('form'),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        4,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
       ),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          16,
-          24,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          enter(
             Text(
               'Lupa Password',
               style: tt.headlineMedium?.copyWith(
@@ -119,202 +180,181 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                 color: cs.onSurface,
               ),
             ),
-            const SizedBox(height: 4),
+          ),
+          const SizedBox(height: 6),
+          enter(
             Text(
-              'Masukan email Anda',
-              style: tt.bodySmall?.copyWith(
-                color: cs.onSurface.withValues(alpha: .7),
+              'Masukkan email akun kamu. Kami kirim link untuk membuat '
+              'password baru.',
+              style: tt.bodyMedium?.copyWith(
+                color: cs.onSurface.withValues(alpha: .65),
+                height: 1.4,
               ),
             ),
-            const SizedBox(height: 20),
-            Form(
-              key: _formKey,
-              child: TextFormField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.done,
-                autofillHints: const [AutofillHints.email],
-                autocorrect: false,
-                enableSuggestions: false,
-                onChanged: (_) {
-                  if (_emailError != null) setState(() => _emailError = null);
-                },
-                onFieldSubmitted: (_) => _submit(),
-                decoration: formDecoration(
-                  context,
-                  label: 'Enter Email',
-                  suffix: Icon(
-                    Icons.mail_outline,
-                    color: cs.onSurface.withValues(alpha: .7),
+          ),
+          const SizedBox(height: 24),
+          enter(
+            Shake(
+              trigger: _shake,
+              child: Form(
+                key: _formKey,
+                child: TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.send,
+                  autofillHints: const [AutofillHints.email],
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) {
+                    if (_emailError != null || _error != null) {
+                      setState(() => _emailError = _error = null);
+                    }
+                  },
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: formDecoration(
+                    context,
+                    label: 'Email',
+                    hint: 'nama@email.com',
+                    prefix: Icon(
+                      Icons.email_outlined,
+                      color: cs.onSurface.withValues(alpha: .7),
+                    ),
+                  ).copyWith(errorText: _emailError),
+                  validator: (v) =>
+                      Validators.required()(v) ?? Validators.email()(v),
+                ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            child: _error == null
+                ? const SizedBox(width: double.infinity, height: 28)
+                : Padding(
+                    padding: const EdgeInsets.only(top: 16, bottom: 16),
+                    child: AuthErrorBanner(text: _error!),
                   ),
-                ).copyWith(errorText: _emailError, errorMaxLines: 2),
-                validator: (v) =>
-                    Validators.required()(v) ?? Validators.email()(v),
-              ),
-            ),
-            const SizedBox(height: 28),
+          ),
+          enter(
             AppButton(
-              label: 'Kirim',
-              loadingLabel: 'Memeriksa…',
-              loading: _checking,
-              height: 48,
+              label: 'Kirim link',
+              loadingLabel: 'Mengirim…',
+              loading: _sending,
               onPressed: _submit,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
-}
 
-/// Pop-up konfirmasi. true = disetujui & link reset terkirim ke [email].
-Future<bool?> showForgotPasswordConfirm(BuildContext context, String email) {
-  return showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withValues(alpha: .6),
-    builder: (_) => _ForgotPasswordConfirmSheet(email: email),
-  );
-}
+  Widget _sent(BuildContext context, String email) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tt = theme.textTheme;
+    final muted = cs.onSurface.withValues(alpha: .7);
+    final resend = _resendLeft > 0
+        ? 'Kirim ulang dalam ${_resendLeft ~/ 60}:'
+              '${(_resendLeft % 60).toString().padLeft(2, '0')}'
+        : 'Kirim ulang link';
 
-class _ForgotPasswordConfirmSheet extends StatefulWidget {
-  const _ForgotPasswordConfirmSheet({required this.email});
+    Widget bullet(IconData icon, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: cs.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: tt.bodyMedium?.copyWith(color: muted, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+    );
 
-  final String email;
-
-  @override
-  State<_ForgotPasswordConfirmSheet> createState() =>
-      _ForgotPasswordConfirmSheetState();
-}
-
-class _ForgotPasswordConfirmSheetState
-    extends State<_ForgotPasswordConfirmSheet> {
-  bool _loading = false;
-
-  Future<void> _agree() async {
-    if (_loading) return;
-    setState(() => _loading = true);
-    try {
-      await context.read<AuthService>().forgotPassword(widget.email);
-      if (!mounted) return;
-      Navigator.pop(context, true);
-    } on DioException catch (e) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_networkMessage(e))));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        // Tombol tutup bulat di atas kanan pop-up
-        Padding(
-          padding: const EdgeInsets.only(right: 20, bottom: 12),
-          child: Material(
-            color: cs.inverseSurface,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _loading ? null : () => Navigator.pop(context, false),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Icon(Icons.close, color: cs.onInverseSurface, size: 26),
+    return SingleChildScrollView(
+      key: const ValueKey('sent'),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        4,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: .12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.mark_email_read_outlined,
+                size: 32,
+                color: cs.primary,
               ),
             ),
           ),
-        ),
-        Container(
-          width: double.infinity,
-          padding: EdgeInsets.fromLTRB(28, 36, 28, 36 + bottomInset),
-          decoration: BoxDecoration(
-            color: cs.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          const SizedBox(height: 20),
+          Text(
+            'Link sudah dikirim',
+            style: tt.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: cs.onSurface,
+            ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircleAvatar(
-                radius: 30,
-                backgroundColor: cs.onSurface.withValues(alpha: .55),
-                child: Icon(Icons.info, size: 40, color: cs.surface),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'Apakah Anda yakin ingin melakukan mengatur ulang password Anda?',
-                textAlign: TextAlign.center,
-                style: tt.bodyLarge?.copyWith(
-                  color: cs.onSurface.withValues(alpha: .8),
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: 190,
-                child: AppButton(
-                  label: 'Ya, saya setuju',
-                  loadingLabel: 'Mengirim…',
-                  loading: _loading,
-                  onPressed: _agree,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Halaman setelah link reset dikirim. "Kembali" (atau tombol back HP) -> kembali ke login.
-class ForgotPasswordSentPage extends StatelessWidget {
-  const ForgotPasswordSentPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+          const SizedBox(height: 8),
+          Text.rich(
+            TextSpan(
+              style: tt.bodyMedium?.copyWith(color: muted, height: 1.4),
               children: [
-                Text(
-                  'Pengaturan ulang password berhasil dilakukan.\nSilakan cek email Anda',
-                  textAlign: TextAlign.center,
-                  style: tt.titleMedium?.copyWith(
+                const TextSpan(text: 'Kami kirim link atur ulang password ke '),
+                TextSpan(
+                  text: maskEmail(email),
+                  style: TextStyle(
                     color: cs.onSurface,
-                    fontWeight: FontWeight.w600,
-                    height: 1.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 28),
-                SizedBox(
-                  width: 150,
-                  child: AppButton(
-                    label: 'Kembali',
-                    height: 48,
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
+                const TextSpan(text: '.'),
               ],
             ),
           ),
-        ),
+          const SizedBox(height: 20),
+          bullet(
+            Icons.schedule,
+            'Link berlaku $kResetLinkMinutes menit dan hanya bisa dipakai sekali.',
+          ),
+          bullet(
+            Icons.folder_outlined,
+            'Belum masuk? Cek folder Spam atau Promosi.',
+          ),
+          bullet(
+            Icons.lock_reset,
+            'Setelah password diganti, masuk lagi di app dengan password baru.',
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: _resendLeft > 0 || _sending
+                ? null
+                : () => _send(email, resend: true),
+            child: Text(_sending ? 'Mengirim…' : resend),
+          ),
+          const SizedBox(height: 20),
+          AppButton(
+            label: 'Kembali ke Masuk',
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
       ),
     );
   }

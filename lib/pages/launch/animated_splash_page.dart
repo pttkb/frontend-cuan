@@ -14,9 +14,10 @@ class AnimatedSplashPage extends StatefulWidget {
 
 class _AnimatedSplashPageState extends State<AnimatedSplashPage>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))
-        ..forward();
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..forward();
 
   @override
   void initState() {
@@ -26,7 +27,7 @@ class _AnimatedSplashPageState extends State<AnimatedSplashPage>
     // Jalankan animasi sebentar + bootstrap token
     Future.wait([
       Future.delayed(const Duration(milliseconds: 900)), // tunggu animasi
-      _bootstrapAuth(),                                 // cek token + fetch /users/me
+      _bootstrapAuth(), // cek token + fetch /users/me
     ]).then((results) {
       final loggedIn = results[1] as bool;
       if (!mounted) return;
@@ -41,31 +42,41 @@ class _AnimatedSplashPageState extends State<AnimatedSplashPage>
     });
   }
 
-    Future<bool> _bootstrapAuth() async {
+  /// A20: jangan biarkan splash menunggu server lama. Kalau /users/me belum
+  /// menjawab dalam 3 detik, buka app dari sesi yang tersimpan di HP;
+  /// bootstrap tetap berjalan dan profil terisi saat jawabannya datang.
+  Future<bool> _bootstrapAuth() async {
+    final auth = context.read<AuthProvider>();
     try {
-      final ok = await context.read<AuthProvider>().bootstrap();
-      return ok;
+      return await auth.bootstrap().timeout(
+        const Duration(seconds: 3),
+        onTimeout: auth.hasLocalSession,
+      );
     } catch (_) {
       return false;
     }
   }
+
   @override
   Widget build(BuildContext context) {
     // Latar splash selalu gelap, jadi ikon status bar selalu terang.
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.overlayFor(Brightness.dark),
       child: Scaffold(
-      backgroundColor: const Color(0xFF121212),
-      body: Center(
-        child: ScaleTransition(
-          scale: _c.drive(CurveTween(curve: Curves.easeOutBack)),
-          child: Image.asset('assets/splash/logo.png', width: 140),
+        backgroundColor: const Color(0xFF121212),
+        body: Center(
+          child: ScaleTransition(
+            scale: _c.drive(CurveTween(curve: Curves.easeOutBack)),
+            child: Image.asset('assets/splash/logo.png', width: 140),
+          ),
         ),
       ),
-    ),
     );
   }
 
   @override
-  void dispose() { _c.dispose(); super.dispose(); }
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
 }

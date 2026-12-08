@@ -1,4 +1,6 @@
 import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/data/core/api_error.dart';
+import 'package:cuan_app/utils/mask.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/config/app_routes.dart';
@@ -20,63 +22,21 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
     end: Alignment.bottomRight,
     colors: [Color(0xFF00A9B8), Color(0xFF263238)],
   );
-  String _maskEmail(String? email) {
-    if (email == null || email.isEmpty || !email.contains('@')) return '—';
-    final parts = email.split('@');
-    final name = parts[0];
-    final domain = parts[1];
-    final shown = name.length <= 2 ? name[0] : '${name.substring(0, 2)}';
-    return '$shown***@${domain}';
-  }
-
-  String _maskPhone(String? phone) {
-    if (phone == null || phone.isEmpty) return '—';
-    final digits = phone.replaceAll(RegExp(r'\s+'), '');
-    if (digits.length <= 6) return '${digits.substring(0, 2)}***';
-    final start = digits.substring(0, 3);
-    final end = digits.substring(digits.length - 3);
-    return '$start****$end';
-    // contoh: +6281234567890 -> +62****890
-  }
-
   Future<void> _chooseAndRequest(
     OtpVerificationType type, {
     required String displayContact,
   }) async {
     setState(() => _loading = true);
     try {
-      // panggil provider untuk request OTP
-      // Saran: buat method di AuthProvider, mis. requestOtp(type)
-      // Di sini aku contohkan langsung panggil ke service via provider.
-      final auth = context.read<AuthProvider>();
-
-      // === GANTI BAGIAN INI sesuai implementasi kamu ===
-      // Contoh method baru di AuthProvider (silakan tambahkan):
-      // Future<(String challengeId, int expiresIn)?> requestOtp(OtpVerificationType type)
-      //
-      // Untuk sementara, aku akali dengan asumsi method tersebut ada:
-      final challenge = await auth.requestOtp(
-        type,
-      ); // <-- implement di provider
+      final (challengeId, expiresIn, codeDev) = await context
+          .read<AuthProvider>()
+          .requestOtp(type);
       if (!mounted) return;
-
-      if (challenge == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal mengirim OTP. Coba lagi.')),
-        );
-        return;
-      }
-
-      final (challengeId, expiresIn, codeDev) = challenge;
-      // INFO: tampilkan codeDev untuk testing DEV saja
       if (codeDev != null && codeDev.isNotEmpty) {
-        // SnackBar/Alert dialog — pilih salah satu
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Kode DEV: $codeDev')));
       }
-
-      // pindah ke halaman input OTP sambil kirim data
       Navigator.pushNamed(
         context,
         AppRoutes.otpInsert,
@@ -87,10 +47,15 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
           'expiresIn': expiresIn, // detik
         },
       );
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
+      // Pesan backend apa adanya, mis. "Tunggu 12 detik sebelum meminta kode lagi."
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Terjadi kesalahan jaringan.')),
+        SnackBar(
+          content: Text(
+            friendlyError(e, fallback: 'Kode belum bisa dikirim. Coba lagi.'),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -162,7 +127,7 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
                 GradientOptionTile(
                   icon: Icons.email_outlined,
                   title: 'OTP via Email',
-                  subtitle: _maskEmail(email),
+                  subtitle: maskEmail(email),
                   borderGradient: _borderGradient,
                   backgroundGradient: innerGradient,
                   textColor: cs.onSurface,
@@ -170,7 +135,7 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
                       ? null
                       : () => _chooseAndRequest(
                           OtpVerificationType.email,
-                          displayContact: _maskEmail(email),
+                          displayContact: maskEmail(email),
                         ),
                 ),
                 if ((phone == null || phone.isEmpty) ||
@@ -178,8 +143,7 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
-                      'Beberapa metode tidak tersedia karena data kontak belum lengkap. '
-                      'Perbarui di Profil.',
+                      'Sebagian metode belum tersedia untuk akun ini.',
                       style: tt.bodySmall?.copyWith(
                         color: cs.onSurface.withOpacity(.6),
                       ),
@@ -199,6 +163,10 @@ class _OtpMetodePageState extends State<OtpMetodePage> {
     );
   }
 }
+
+/// Halaman pilih metode (email / WhatsApp). Saat ini tidak dipakai di alur
+/// Masuk dan Daftar: selama hanya ada email, kode langsung dikirim di
+/// [OtpInsertPage]. Dipakai lagi kalau OTP WhatsApp kembali aktif.
 
 /// Tile dengan border gradient + inner gradient (tema-aware)
 class GradientOptionTile extends StatelessWidget {

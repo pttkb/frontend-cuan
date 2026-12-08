@@ -4,6 +4,7 @@ import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/validators.dart';
@@ -69,6 +70,7 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   void _continue() async {
+    if (_checking) return; // cegah cek dua kali
     // validasi semua field saat tombol ditekan
     final ok = _formKey.currentState?.validate() ?? false;
     if (!ok) return;
@@ -87,6 +89,7 @@ class _RegisterPageState extends State<RegisterPage> {
         email: _emailController.text,
         phoneRaw: _phoneController.text,
       );
+      if (!mounted) return;
       setState(() => _checking = false);
 
       if (existence != AccountExistence.none) {
@@ -121,6 +124,7 @@ class _RegisterPageState extends State<RegisterPage> {
         },
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() => _checking = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -177,7 +181,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             ),
                             children: [
                               const TextSpan(
-                                text: 'Dengan ini saya menyetujui ',
+                                text: 'Dengan melanjutkan, kamu menyetujui ',
                               ),
                               TextSpan(
                                 text: 'Ketentuan Layanan',
@@ -217,7 +221,7 @@ class _RegisterPageState extends State<RegisterPage> {
                         ),
                         const SizedBox(height: 24),
                         AppButton(
-                          label: "Ya, saya setuju",
+                          label: "Setuju dan lanjutkan",
                           height: 50,
                           onPressed: () {
                             Navigator.pop(context);
@@ -234,15 +238,12 @@ class _RegisterPageState extends State<RegisterPage> {
                   Positioned(
                     top: -20,
                     child: Material(
-                      color: cs.surfaceVariant,
+                      color: cs.surfaceContainerHighest,
                       shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => Navigator.pop(context),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Icon(Icons.close, color: cs.onSurface),
-                        ),
+                      child: IconButton(
+                        tooltip: 'Tutup',
+                        onPressed: () => Navigator.pop(context),
+                        icon: Icon(Icons.close, color: cs.onSurface),
                       ),
                     ),
                   ),
@@ -277,7 +278,7 @@ class _RegisterPageState extends State<RegisterPage> {
       default:
         desc = '';
     }
-    desc += '\nSilakan gunakan data lain atau masuk ke akunmu.';
+    desc += '\nGunakan data lain, atau masuk ke akun kamu.';
 
     showModalBottomSheet(
       context: context,
@@ -325,29 +326,21 @@ class _RegisterPageState extends State<RegisterPage> {
 
                         // Tombol: Ganti Email/No HP (tutup sheet, fokus ke field yang bermasalah)
                         AppButton.secondary(
-                          label: "Ganti Email/No HP",
+                          label: existence == AccountExistence.phone
+                              ? "Ganti Nomor HP"
+                              : existence == AccountExistence.email
+                              ? "Ganti Email"
+                              : "Ganti Email / Nomor HP",
                           height: 50,
                           onPressed: () {
                             Navigator.pop(context);
-
-                            setState(() {
-                              if (_emailTaken) _emailTaken = false;
-                              if (_phoneTaken) _phoneTaken = false;
-                            });
-
-                            // 3) Trigger revalidate supaya UI langsung ngebersihin pesan merah
-                            _emailFieldKey.currentState?.validate();
-                            _phoneFieldKey.currentState?.validate();
-
-                            // arahkan fokus ke field yang relevan
-                            if (_emailTaken) {
-                              FocusScope.of(context).requestFocus(_emailFocus);
-                            } else if (_phoneTaken) {
-                              FocusScope.of(context).requestFocus(_phoneFocus);
-                            } else {
-                              // default: fokuskan ke email dulu
-                              FocusScope.of(context).requestFocus(_emailFocus);
-                            }
+                            // Fokus ke isian yang bermasalah. Tandanya dibaca
+                            // dulu: dulu dihapus duluan, jadi selalu ke email.
+                            // Pesan merah tetap tampil sampai isiannya diubah.
+                            final target = _emailTaken || !_phoneTaken
+                                ? _emailFocus
+                                : _phoneFocus;
+                            target.requestFocus();
                           },
                         ),
                         const SizedBox(height: 12),
@@ -358,7 +351,15 @@ class _RegisterPageState extends State<RegisterPage> {
                           height: 50,
                           onPressed: () {
                             Navigator.pop(context);
-                            Navigator.pushNamed(context, AppRoutes.login);
+                            // A15: email yang sudah diketik ikut terbawa.
+                            Navigator.pushReplacementNamed(
+                              context,
+                              AppRoutes.login,
+                              arguments: {
+                                if (_emailTaken)
+                                  'email': _emailController.text.trim(),
+                              },
+                            );
                           },
                         ),
                       ],
@@ -367,15 +368,12 @@ class _RegisterPageState extends State<RegisterPage> {
                   Positioned(
                     top: -20,
                     child: Material(
-                      color: cs.surfaceVariant,
+                      color: cs.surfaceContainerHighest,
                       shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => Navigator.pop(context),
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Icon(Icons.close, color: cs.onSurface),
-                        ),
+                      child: IconButton(
+                        tooltip: 'Tutup',
+                        onPressed: () => Navigator.pop(context),
+                        icon: Icon(Icons.close, color: cs.onSurface),
                       ),
                     ),
                   ),
@@ -409,7 +407,7 @@ class _RegisterPageState extends State<RegisterPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.network('https://flagcdn.com/w20/id.png', width: 20),
+          const _IdFlag(),
           const SizedBox(width: 8),
           Text(
             '+62',
@@ -426,162 +424,132 @@ class _RegisterPageState extends State<RegisterPage> {
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
 
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 40),
+      duration: const Duration(milliseconds: 320),
+      offset: 10,
+      child: child,
+    );
+    final iconColor = cs.onSurface.withValues(alpha: .7);
+
     return Scaffold(
-      // AppBar: hanya back
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: cs.onBackground),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 4),
-            Text(
-              "Daftar",
-              style: tt.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: cs.onBackground,
+            enter(
+              Text(
+                "Daftar",
+                style: tt.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface,
+                ),
               ),
             ),
             const SizedBox(height: 6),
-            Text(
-              "Masuk atau daftar hanya dalam beberapa langkah mudah.",
-              style: tt.bodyMedium?.copyWith(
-                color: cs.onBackground.withValues(alpha: .6),
+            enter(
+              Text(
+                "Langkah 1 dari 2 · Isi nama, email, dan nomor HP kamu.",
+                style: tt.bodyMedium?.copyWith(
+                  color: cs.onSurface.withValues(alpha: .65),
+                ),
               ),
             ),
-
             const SizedBox(height: 28),
 
-            // ===== FORM (tanpa autovalidate; validasi saat blur) =====
+            // Validasi tiap isian saat ditinggalkan (A10), semua saat Lanjutkan.
             Form(
               key: _formKey,
-              autovalidateMode: AutovalidateMode.disabled,
               child: AutofillGroup(
                 child: Column(
                   children: [
-                    // Nama Lengkap
-                    Focus(
-                      focusNode: _namaFocus,
-                      onFocusChange: (hasFocus) {
-                        if (!hasFocus) _namaFieldKey.currentState?.validate();
-                      },
-                      child: TextFormField(
+                    enter(
+                      TextFormField(
                         key: _namaFieldKey,
                         controller: _namaController,
+                        focusNode: _namaFocus,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
                         textInputAction: TextInputAction.next,
-                        onFieldSubmitted: (_) =>
-                            FocusScope.of(context).requestFocus(_emailFocus),
+                        textCapitalization: TextCapitalization.words,
+                        autofillHints: const [AutofillHints.name],
+                        onFieldSubmitted: (_) => _emailFocus.requestFocus(),
                         decoration: formDecoration(
                           context,
                           label: "Nama Lengkap",
+                          hint: "Nama sesuai KTP",
+                          prefix: Icon(Icons.person_outline, color: iconColor),
                         ),
                         validator: _v([
-                          Validators.required('Wajib diisi'),
+                          Validators.required(),
                           Validators.minLength(2, 'Nama'),
                         ]),
                       ),
                     ),
                     const SizedBox(height: 16),
-
-                    // Email
-                    Focus(
-                      focusNode: _emailFocus,
-                      onFocusChange: (hasFocus) {
-                        if (hasFocus && _emailTaken)
-                          _clearTakenFlags(email: true);
-                        if (!hasFocus) _emailFieldKey.currentState?.validate();
-                      },
-                      child: TextFormField(
+                    enter(
+                      TextFormField(
                         key: _emailFieldKey,
                         controller: _emailController,
+                        focusNode: _emailFocus,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.email],
+                        enableSuggestions: false,
+                        autocorrect: false,
                         onChanged: (_) {
                           if (_emailTaken) {
                             _clearTakenFlags(email: true);
-                            // optional: revalidate langsung
                             _emailFieldKey.currentState?.validate();
                           }
                         },
-                        // autovalidateMode: AutovalidateMode.onUserInteraction,
-                        onFieldSubmitted: (_) =>
-                            FocusScope.of(context).requestFocus(_phoneFocus),
+                        onFieldSubmitted: (_) => _phoneFocus.requestFocus(),
                         decoration: formDecoration(
                           context,
                           label: "Email",
-                          prefix: Icon(
-                            Icons.email_outlined,
-                            color: cs.onSurface.withValues(alpha: .7),
-                          ),
+                          hint: "nama@email.com",
+                          prefix: Icon(Icons.email_outlined, color: iconColor),
                         ),
                         validator: _v([
                           Validators.required(),
                           Validators.email(),
                           (v) => _emailTaken
-                              ? 'Email sudah terdaftar. Gunakan email lain atau login.'
+                              ? 'Email sudah terdaftar. Gunakan email lain atau masuk.'
                               : null,
                         ]),
                       ),
                     ),
-                    const SizedBox(height: 8),
-
-                    // Label Nomor Hp
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        left: 4.0,
-                        bottom: 8.0,
-                        top: 8,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: RichText(
-                          text: TextSpan(
-                            text: 'Nomor Hp ',
-                            style: tt.bodyLarge?.copyWith(
-                              color: cs.onBackground,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: '*',
-                                style: TextStyle(
-                                  color: cs.error,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Nomor Hp
-                    Focus(
-                      focusNode: _phoneFocus,
-                      onFocusChange: (hasFocus) {
-                        if (!hasFocus) _phoneFieldKey.currentState?.validate();
-                      },
-                      child: TextFormField(
+                    const SizedBox(height: 16),
+                    enter(
+                      TextFormField(
                         key: _phoneFieldKey,
                         controller: _phoneController,
+                        focusNode: _phoneFocus,
+                        autovalidateMode: AutovalidateMode.onUnfocus,
                         keyboardType: TextInputType.phone,
                         textInputAction: TextInputAction.done,
+                        autofillHints: const [
+                          AutofillHints.telephoneNumberNational,
+                        ],
                         onChanged: (_) {
                           if (_phoneTaken) {
                             _clearTakenFlags(phone: true);
                             _phoneFieldKey.currentState?.validate();
                           }
                         },
-                        // autovalidateMode: AutovalidateMode.onUserInteraction,
                         onFieldSubmitted: (_) => _continue(),
-                        decoration: formDecoration(context, label: "Nomor Hp")
-                            .copyWith(
+                        decoration:
+                            formDecoration(
+                              context,
+                              label: "Nomor HP",
+                              hint: "812 3456 7890",
+                              helper: "Boleh diawali 0, mis. 0812 3456 7890",
+                            ).copyWith(
                               prefixIcon: _PrefixInset(
                                 child: _phonePrefixChip(context),
                               ),
@@ -590,7 +558,7 @@ class _RegisterPageState extends State<RegisterPage> {
                           Validators.required(),
                           Validators.phoneID(),
                           (v) => _phoneTaken
-                              ? 'Nomor HP sudah terdaftar. Gunakan nomor lain atau login.'
+                              ? 'Nomor HP sudah terdaftar. Gunakan nomor lain atau masuk.'
                               : null,
                         ]),
                       ),
@@ -601,22 +569,51 @@ class _RegisterPageState extends State<RegisterPage> {
             ),
 
             const SizedBox(height: 32),
-
-            AppButton(
-              label: "Lanjutkan",
-              loadingLabel: "Memeriksa…",
-              loading: _checking,
-              fontSize: 18,
-              onPressed: _continue,
+            enter(
+              AppButton(
+                label: "Lanjutkan",
+                loadingLabel: "Memeriksa…",
+                loading: _checking,
+                fontSize: 18,
+                onPressed: _continue,
+              ),
             ),
-
             const SizedBox(height: 12),
-            AuthSwitchLink(
-              question: 'Sudah punya akun?',
-              action: 'Masuk',
-              routeName: AppRoutes.login,
+            enter(
+              const AuthSwitchLink(
+                question: 'Sudah punya akun?',
+                action: 'Masuk',
+                routeName: AppRoutes.login,
+              ),
             ),
             const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bendera Indonesia digambar sendiri (dulu gambar dari internet: kosong
+/// saat offline dan memanggil server pihak ketiga).
+class _IdFlag extends StatelessWidget {
+  const _IdFlag();
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
+      child: Container(
+        width: 20,
+        height: 14,
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.black.withValues(alpha: .12)),
+        ),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: ColoredBox(color: Color(0xFFE70011))),
+            Expanded(child: ColoredBox(color: Colors.white)),
           ],
         ),
       ),

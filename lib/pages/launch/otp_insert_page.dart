@@ -1,17 +1,31 @@
+import 'dart:async';
+
 import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
-import 'package:cuan_app/data/core/api_error.dart';
-import 'dart:async';
+import 'package:cuan_app/components/auth_banners.dart';
+import 'package:cuan_app/components/shake.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/utils/form_styles.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cuan_app/utils/form_styles.dart';
 import 'package:provider/provider.dart';
 
 // Tetap di file ini ya biar gampang dipakai di AppRoutes (alias import)
 enum OtpVerificationType { whatsapp, email }
 
+/// Jeda minimal antar permintaan kode di backend (OTP_REQUEST_COOLDOWN_SECONDS).
+const kOtpResendCooldown = 20;
+
+/// Halaman isi kode OTP.
+///
+/// Tanpa `challengeId` (alur biasa setelah Masuk / Daftar) halaman ini
+/// langsung meminta kode ke email, jadi user tidak perlu memilih metode
+/// dulu. Argumen route: `type`, `contact` (sudah disamarkan), opsional
+/// `challengeId`, `expiresIn`, dan `notice` (mis. "Akun berhasil dibuat").
 class OtpInsertPage extends StatefulWidget {
   final OtpVerificationType verificationType;
   final String contactInfo;
@@ -33,37 +47,43 @@ class OtpInsertPage extends StatefulWidget {
 
 class _OtpInsertPageState extends State<OtpInsertPage> {
   final _otpController = TextEditingController();
-  final _otpFieldKey = GlobalKey<FormFieldState<String>>();
   final _otpFocus = FocusNode();
-  bool _submitting = false;
-  bool _resending = false; // _submitting karena kirim ulang, bukan verifikasi
+
+  bool _sending = false; // meminta kode (pertama kali atau kirim ulang)
+  bool _submitting = false; // memverifikasi kode
   String? _error;
+  String? _notice;
+  int _shake = 0;
 
   Timer? _timer;
-  int _secondsLeft = 0;
-  String? _challengeId; // aktif
+  int _codeLeft = 0; // kode masih berlaku berapa detik
+  int _resendLeft = 0; // boleh kirim ulang setelah berapa detik
+  String? _challengeId;
 
   bool _hydrated = false;
-  @override
-  void initState() {
-    super.initState();
-  }
+
+  bool get _isEmail => widget.verificationType == OtpVerificationType.email;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_hydrated) return;
+    _hydrated = true;
 
-    // Aman mengakses context di sini
     final args =
         ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
-
-    // ambil challengeId & expiresIn dari widget.* dulu, fallback ke args
+    _notice = args?['notice'] as String?;
     _challengeId = widget.challengeId ?? args?['challengeId'] as String?;
     final exp = widget.expiresIn ?? (args?['expiresIn'] as int?);
 
-    _startTimer((exp ?? 120)); // default 120 detik
-    _hydrated = true;
+    if (_challengeId != null) {
+      _startCountdown(code: exp ?? 120, resend: kOtpResendCooldown);
+    } else {
+      // A7: kode langsung dikirim, tanpa halaman pilih metode.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _send(first: true);
+      });
+    }
   }
 
   @override
@@ -74,23 +94,67 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
     super.dispose();
   }
 
-  void _startTimer(int seconds) {
-    _timer?.cancel();
-    setState(() => _secondsLeft = seconds);
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_secondsLeft <= 0) {
-        t.cancel();
-        setState(() {});
-      } else {
-        setState(() => _secondsLeft--);
-      }
+  void _startCountdown({int? code, int? resend}) {
+    setState(() {
+      if (code != null) _codeLeft = code;
+      if (resend != null) _resendLeft = resend;
     });
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_codeLeft <= 0 && _resendLeft <= 0) return;
+      setState(() {
+        if (_codeLeft > 0) _codeLeft--;
+        if (_resendLeft > 0) _resendLeft--;
+      });
+    });
+  }
+
+  Future<void> _send({bool first = false}) async {
+    if (_sending || _submitting) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      final (id, expiresIn, codeDev) = await context
+          .read<AuthProvider>()
+          .requestOtp(widget.verificationType);
+      if (!mounted) return;
+      _challengeId = id;
+      _otpController.clear();
+      _startCountdown(code: expiresIn, resend: kOtpResendCooldown);
+      final messenger = ScaffoldMessenger.of(context);
+      if (!first) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Kode baru sudah dikirim.')),
+        );
+      }
+      // Hanya muncul kalau backend jalan dengan DEBUG_OTP (pengembangan).
+      if (codeDev != null && codeDev.isNotEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text('Kode DEV: $codeDev')));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      // 429: backend memberi tahu harus menunggu berapa detik.
+      final wait = e is DioException && e.response?.statusCode == 429
+          ? int.tryParse(e.response?.headers.value('retry-after') ?? '')
+          : null;
+      if (wait != null) _startCountdown(resend: wait);
+      setState(
+        () => _error = friendlyError(
+          e,
+          fallback: 'Kode belum bisa dikirim. Coba lagi.',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   Future<void> _verifyOtp(String code) async {
     if (_submitting) return;
     if (_challengeId == null) {
-      setState(() => _error = 'Sesi OTP tidak ditemukan. Coba kirim ulang.');
+      setState(() => _error = 'Kode belum terkirim. Tekan "Kirim ulang kode".');
       return;
     }
     setState(() {
@@ -99,309 +163,247 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
     });
 
     try {
-      final ok = await context.read<AuthProvider>().verifyOtp(
-        challengeId: _challengeId!,
-        code: code,
-      );
-
+      final auth = context.read<AuthProvider>();
+      final ok = await auth.verifyOtp(challengeId: _challengeId!, code: code);
       if (!mounted) return;
       if (ok) {
-        // sukses → masuk halaman utama (atau welcome) dan bersihkan stack
-        final auth = context.read<AuthProvider>();
-        if (auth.me == null) {
-          await auth.refreshMe(); // pastikan nama sudah terambil
-        }
+        if (auth.me == null) await auth.refreshMe(); // nama untuk sapaan
         if (!mounted) return;
         Navigator.pushNamedAndRemoveUntil(
           context,
-          AppRoutes.welcome, // sekarang tidak kirim argumen
+          AppRoutes.welcome,
           (route) => false,
         );
-      } else {
-        setState(() => _error = 'Kode OTP salah atau kadaluarsa');
+        return;
       }
+      _fail('Kode salah atau sudah kedaluwarsa.');
     } catch (e) {
       if (!mounted) return;
-      // Pesan backend (kode salah/kedaluwarsa, terlalu sering dicoba) atau
-      // jaringan; dulu semuanya "Periksa jaringan kamu".
-      setState(
-        () =>
-            _error = friendlyError(e, fallback: 'Gagal verifikasi. Coba lagi.'),
-      );
+      // Pesan backend (kode salah/kedaluwarsa, terlalu sering dicoba) atau jaringan.
+      _fail(friendlyError(e, fallback: 'Gagal memeriksa kode. Coba lagi.'));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
-  void _resend() async {
-    if (_submitting) return;
+  void _fail(String message) {
+    HapticFeedback.mediumImpact();
     setState(() {
-      _submitting = true;
-      _resending = true;
-      _error = null;
+      _error = message;
+      _shake++;
     });
-    try {
-      final challenge = await context.read<AuthProvider>().requestOtp(
-        widget.verificationType,
-      );
-      if (!mounted) return;
-
-      if (challenge == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Gagal mengirim ulang OTP. Coba lagi.')),
-        );
-        return;
-      }
-
-      final (newChallengeId, expiresIn, codeDev) = challenge;
-      _challengeId = newChallengeId;
-      _startTimer(expiresIn);
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('OTP dikirim ulang')));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            friendlyError(e, fallback: 'Gagal mengirim ulang OTP. Coba lagi.'),
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _submitting = false;
-          _resending = false;
-        });
-      }
-    }
+    // Pilih semua digit supaya kode berikutnya langsung menimpa.
+    _otpController.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _otpController.text.length,
+    );
+    _otpFocus.requestFocus();
   }
+
+  void _switchAccount() {
+    Navigator.pushReplacementNamed(context, AppRoutes.login);
+  }
+
+  static String _mmss(int s) =>
+      '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+
+  static String _mss(int s) =>
+      '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
-    final isLight = theme.brightness == Brightness.light;
-    const brand = Color(0xFF00A3A8);
+    final muted = cs.onSurface.withValues(alpha: .7);
 
-    final title = widget.verificationType == OtpVerificationType.whatsapp
-        ? RichText(
-            text: TextSpan(
-              style: tt.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: cs.onBackground,
-              ),
-              children: const [
-                TextSpan(text: 'Cek '),
-                TextSpan(
-                  text: 'WhatsApp',
-                  style: TextStyle(color: brand),
-                ),
-                TextSpan(text: ', ya'),
-              ],
-            ),
-          )
-        : RichText(
-            text: TextSpan(
-              style: tt.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: cs.onBackground,
-              ),
-              children: const [
-                TextSpan(text: 'Masukkan OTP yang kami kirim ke '),
-                TextSpan(
-                  text: 'Email',
-                  style: TextStyle(color: brand),
-                ),
-              ],
-            ),
-          );
-
-    // background untuk tombol sekunder
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 40),
+      duration: const Duration(milliseconds: 320),
+      offset: 10,
+      child: child,
+    );
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: cs.onBackground),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0),
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            const SizedBox(height: 4),
-            title,
-            const SizedBox(height: 6),
-            Text(
-              "Kode-nya kami kirim ke ${widget.contactInfo}",
-              style: tt.bodyMedium?.copyWith(
-                color: cs.onBackground.withOpacity(.6),
+            enter(
+              Text(
+                _isEmail ? 'Cek email kamu' : 'Cek WhatsApp kamu',
+                style: tt.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: cs.onSurface,
+                ),
               ),
             ),
-
+            const SizedBox(height: 6),
+            enter(
+              Text.rich(
+                TextSpan(
+                  style: tt.bodyMedium?.copyWith(color: muted, height: 1.4),
+                  children: [
+                    const TextSpan(text: 'Kami kirim 6 digit kode ke '),
+                    TextSpan(
+                      text: widget.contactInfo,
+                      style: TextStyle(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const TextSpan(text: '.'),
+                  ],
+                ),
+              ),
+            ),
+            if (_notice != null) ...[
+              const SizedBox(height: 16),
+              enter(NoticeBanner(text: _notice!)),
+            ],
             const SizedBox(height: 24),
-
-            // Label OTP
-            RichText(
-              text: TextSpan(
-                style: tt.bodyMedium?.copyWith(color: cs.onBackground),
-                children: const [
-                  TextSpan(text: 'OTP '),
-                  TextSpan(
-                    text: '*',
-                    style: TextStyle(color: Colors.red),
+            enter(
+              Shake(
+                trigger: _shake,
+                child: TextField(
+                  controller: _otpController,
+                  focusNode: _otpFocus,
+                  autofocus: true,
+                  // readOnly, bukan enabled:false: fokus & keyboard tetap ada
+                  // supaya kode berikutnya bisa langsung diketik.
+                  readOnly: _submitting,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  // digitsOnly dulu: kode yang ditempel "123 456" tetap utuh 6 digit.
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  style: tt.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 8,
+                    color: cs.onSurface,
                   ),
-                ],
+                  decoration:
+                      formDecoration(
+                        context,
+                        label: 'Kode verifikasi',
+                        hint: '6 digit',
+                      ).copyWith(
+                        errorText: _error == null ? null : '',
+                        hintStyle: tt.bodyLarge?.copyWith(
+                          color: cs.onSurface.withValues(alpha: .45),
+                          letterSpacing: 0,
+                        ),
+                      ),
+                  onChanged: (v) {
+                    if (_error != null) setState(() => _error = null);
+                    if (v.length == 6) _verifyOtp(v);
+                  },
+                  onSubmitted: (v) {
+                    if (v.length == 6) _verifyOtp(v);
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            // Satu baris status: memeriksa / mengirim / galat / masa berlaku kode.
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topLeft,
+                children: [...previous, ?current],
+              ),
+              child: _statusLine(context),
+            ),
+            const SizedBox(height: 4),
+            enter(
+              Text(
+                _isEmail
+                    ? 'Belum masuk? Cek folder Spam atau Promosi.'
+                    : 'Belum masuk? Pastikan WhatsApp aktif di nomor ini.',
+                style: tt.bodySmall?.copyWith(color: muted),
               ),
             ),
             const SizedBox(height: 8),
-
-            // Field OTP (validasi saat blur + seconds suffix)
-            Focus(
-              focusNode: _otpFocus,
-              onFocusChange: (hasFocus) {
-                if (!hasFocus) _otpFieldKey.currentState?.validate();
-              },
-              child: TextFormField(
-                key: _otpFieldKey,
-                controller: _otpController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: false,
-                  signed: false,
+            enter(
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 0),
+                  ),
+                  onPressed: _resendLeft > 0 || _sending || _submitting
+                      ? null
+                      : () => _send(),
+                  child: Text(
+                    _resendLeft > 0
+                        ? 'Kirim ulang dalam ${_mss(_resendLeft)}'
+                        : 'Kirim ulang kode',
+                  ),
                 ),
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(6),
-                  FilteringTextInputFormatter.digitsOnly,
-                ],
-                textAlignVertical:
-                    TextAlignVertical.center, // <-- pusat vertikal
-                style: tt.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
-                decoration:
-                    formDecoration(
-                      context,
-                      label: 'Kode',
-                      hint: 'Kode',
-                      // ❌ JANGAN kirim 'suffix:' di sini lagi
-                    ).copyWith(
-                      // ✅ Pakai suffixIcon biar center
-                      suffixIcon: Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Align(
-                          alignment: Alignment.center,
-                          widthFactor: 1.0,
-                          child: _secondsLeft > 0
-                              ? Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: (isLight
-                                        ? cs.surface
-                                        : cs.surface.withOpacity(.2)),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: cs.outline.withOpacity(.25),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '${_secondsLeft}s',
-                                    style: tt.labelMedium?.copyWith(
-                                      color: cs.onSurface,
-                                    ),
-                                  ),
-                                )
-                              : TextButton(
-                                  onPressed: _resend,
-                                  child: const Text('Kirim ulang'),
-                                ),
-                        ),
-                      ),
-                      // hilangkan constraint default supaya badge pas
-                      suffixIconConstraints: const BoxConstraints(
-                        minWidth: 0,
-                        minHeight: 0,
-                      ),
-
-                      // (opsional) radius & padding seperti mockup
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(
-                          color: cs.outline.withOpacity(isLight ? .5 : .3),
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: BorderSide(color: cs.primary, width: 1.4),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
-                    ),
-                onChanged: (v) {
-                  if (v.trim().length == 6) {
-                    _verifyOtp(v.trim());
-                  }
-                },
-                validator: (v) {
-                  final s = (v ?? '').trim();
-                  if (s.isEmpty) return 'Wajib diisi';
-                  if (s.length < 6) return 'Masukkan 6 digit kode';
-                  return null;
-                },
               ),
             ),
-            // A2: tanda sedang memverifikasi / mengirim ulang kode.
-            AnimatedSize(
-              duration: const Duration(milliseconds: 180),
-              child: _submitting
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Row(
-                        children: [
-                          const CuanSpinner.inline(),
-                          const SizedBox(width: 10),
-                          Text(
-                            _resending
-                                ? 'Mengirim ulang kode…'
-                                : 'Memverifikasi…',
-                            style: tt.bodyMedium?.copyWith(
-                              color: cs.onSurface.withValues(alpha: .75),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : const SizedBox(width: double.infinity),
+            const SizedBox(height: 24),
+            enter(
+              AppButton.secondary(
+                label: 'Ganti akun',
+                height: 48,
+                onPressed: _submitting ? null : _switchAccount,
+              ),
             ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              Text(_error!, style: TextStyle(color: cs.error)),
-            ],
-            const SizedBox(height: 28),
-
-            // Tombol sekunder (gradient-border gelap) — sesuai screenshot
-            AppButton.secondary(
-              label: "Coba Metode Lainnya",
-              height: 48,
-              onPressed: _submitting ? null : () => Navigator.pop(context),
-            ),
-
-            const SizedBox(height: 12),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _statusLine(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final muted = cs.onSurface.withValues(alpha: .75);
+
+    Widget busy(String text) => Row(
+      key: ValueKey(text),
+      children: [
+        const CuanSpinner.inline(),
+        const SizedBox(width: 10),
+        Text(text, style: tt.bodyMedium?.copyWith(color: muted)),
+      ],
+    );
+
+    if (_submitting) return busy('Memeriksa kode…');
+    if (_sending) {
+      return busy(
+        _challengeId == null ? 'Mengirim kode…' : 'Mengirim ulang kode…',
+      );
+    }
+    if (_error != null) {
+      return Semantics(
+        key: ValueKey('e$_error'),
+        liveRegion: true,
+        child: Text(_error!, style: tt.bodyMedium?.copyWith(color: cs.error)),
+      );
+    }
+    if (_challengeId == null) return const SizedBox(key: ValueKey('none'));
+    if (_codeLeft <= 0) {
+      return Text(
+        'Kode sudah kedaluwarsa. Minta kode baru di bawah.',
+        key: const ValueKey('expired'),
+        style: tt.bodyMedium?.copyWith(color: cs.error),
+      );
+    }
+    return Text(
+      'Kode berlaku ${_mmss(_codeLeft)}',
+      key: const ValueKey('left'),
+      style: tt.bodyMedium?.copyWith(
+        color: muted,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
