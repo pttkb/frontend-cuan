@@ -11,7 +11,11 @@ import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/watch_star.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
-import 'package:cuan_app/pages/screen/broker_info_page.dart';
+import 'package:cuan_app/utils/number_format.dart';
+import 'package:cuan_app/config/app_routes.dart';
+import 'package:cuan_app/data/model/broker_summary_row.dart';
+import 'package:cuan_app/data/services/stocks_service.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/components/keep_alive_tab.dart';
 import 'package:cuan_app/components/tab_list_view.dart';
 import 'package:cuan_app/components/live_price.dart';
@@ -442,6 +446,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                     physics: const NeverScrollableScrollPhysics(),
                     children: [
                       KeepAliveTab(
+                        index: 0,
                         child: _SummaryTab(
                           provider: p,
                           prevClose: prev,
@@ -451,17 +456,15 @@ class _StockDetailPageState extends State<StockDetailPage> {
                         ),
                       ),
                       KeepAliveTab(
+                        index: 1,
                         child: KeyStatisticsView(
                           ticker: widget.ticker,
                           nested: true,
                         ),
                       ),
-                      KeepAliveTab(
-                        child: BrokerSummaryView(
-                          ticker: widget.ticker,
-                          nested: true,
-                        ),
-                      ),
+                      // Broker: ringkasan 5 baris; tombol expand membuka
+                      // Informasi Broker lengkap (keinginan tim).
+                      const KeepAliveTab(index: 2, child: _BrokerTab()),
                     ],
                   ),
                 ),
@@ -659,6 +662,657 @@ class _StockHeader extends StatelessWidget {
 }
 
 /* ---------- Chart, Segmented, Tabs ---------- */
+
+/* ===================== BROKER TAB ===================== */
+class _BrokerTab extends StatefulWidget {
+  const _BrokerTab({Key? key}) : super(key: key);
+  @override
+  State<_BrokerTab> createState() => _BrokerTabState();
+}
+
+class _BrokerTabState extends State<_BrokerTab> {
+  // 0=Broker Summary, 1=Informasi Broker
+  // int _mode = 1;
+  // int _mode = 0;
+  // 0=Semua, 1=Asing, 2=Domestik
+  int _investor = 0;
+  bool _net = true;
+
+  DateTime? _tradeDate; // null => latest by server
+  DateTime? _resolvedDate; // 👈 BARU: tanggal aktual dari response backend
+  String _ticker = '';
+
+  Future<List<BrokerSummaryRow>>? _futureRows;
+  Map<String, String> _brokerCat = const {}; // CODE -> category
+
+  // brand color (konsisten dgn halaman lain)
+  static const _localColor = Color(0xFFFFC107);
+  static const _foreignColor = Color(0xFFD32F2F);
+  static const _bumnColor = Color(0xFF00BCD4);
+
+  // void collapseToInfo() {
+  //   if (_mode != 1) setState(() => _mode = 1);
+  // }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // final args = ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+
+    // _ticker = (args?['ticker'] as String?) ?? '';
+    // _futureRows ??= _load();
+    // _warmBrokerCategories(); // fire & forget (untuk pewarnaan buyer)
+    // ambil dari parent StockDetailPage
+    final parent = context.findAncestorWidgetOfExactType<StockDetailPage>();
+
+    if (_ticker.isEmpty) {
+      _ticker = parent?.ticker ?? ''; // ✅ assign langsung, tanpa ??=
+    }
+    _futureRows ??= _load();
+    _warmBrokerCategories(); // pewarnaan broker
+  }
+
+  Future<void> _warmBrokerCategories() async {
+    try {
+      final svc = context.read<StocksService>();
+      // batas server 500
+      final list = await svc.listBrokers(limit: 500);
+      // final mapped = {
+      //   for (final e in list)
+      //     (e['code'] as String).toUpperCase(): (e['category'] as String? ?? ''),
+      // };
+      final mapped = {
+        for (final e in list)
+          (e['code'] as String).toUpperCase(): ((e['category'] as String? ?? '')
+              .toLowerCase()),
+      };
+      if (mounted) setState(() => _brokerCat = mapped);
+    } catch (_) {
+      // diam-diam saja; pewarnaan fallback ke hijau angka
+    }
+  }
+
+  // index dropdown -> jenis broker yang dikirim ke backend (broker_type)
+  static String _brokerTypeKey(int index) => switch (index) {
+    1 => 'foreign',
+    2 => 'local',
+    3 => 'bumn',
+    _ => 'all',
+  };
+
+  Future<List<BrokerSummaryRow>> _load() async {
+    final svc = context.read<StocksService>();
+    final rows = await svc.fetchBrokerSummary(
+      _ticker,
+      tradeDate:
+          _tradeDate, // null = backend yg resolve (coba hari ini dulu, else mundur)
+      // Filter jenis BROKER (kategori di tabel brokers). Dulu dikirim sebagai "investor"
+      // (jenis investor), jadi filter Lokal masih memuat broker asing seperti YU.
+      brokerType: _brokerTypeKey(_investor),
+      net: _net,
+      limit: 300,
+    );
+
+    // 👇 simpan tanggal ASLI yang dipakai backend, biar label selalu sinkron
+    if (mounted) {
+      setState(() {
+        _resolvedDate = rows.isNotEmpty ? rows.first.tradeDate : _tradeDate;
+      });
+    }
+    return rows;
+  }
+
+  Future<void> _refresh() async {
+    final f = _load();
+    setState(() {
+      _futureRows = f;
+    });
+    await f;
+  }
+
+  DateTime get _effectiveDate =>
+      // _tradeDate ?? DateTime.now().subtract(const Duration(days: 1));
+      _resolvedDate ?? _tradeDate ?? DateTime.now();
+
+  String get _rangeLabel {
+    final d = _effectiveDate;
+    final s = DateFormat('dd MMM yy').format(d);
+    return '$s - $s';
+  }
+
+  Color _buyerColor(String code, ColorScheme cs) {
+    switch (_brokerCat[code.toUpperCase()]) {
+      case 'local':
+        return _localColor;
+      case 'foreign':
+        return _foreignColor;
+      case 'bumn':
+        return _bumnColor;
+      default:
+        return Colors.greenAccent;
+    }
+  }
+
+  Color _sellerColor(String code, ColorScheme cs) {
+    switch (_brokerCat[code.toUpperCase()]) {
+      case 'local':
+        return _localColor;
+      case 'foreign':
+        return _foreignColor;
+      case 'bumn':
+        return _bumnColor;
+      default:
+        return Colors.redAccent;
+    }
+  }
+
+  String _fmtNum(num? v) {
+    if (v == null) return '-';
+    return NumberFormat.compactCurrency(decimalDigits: 0, symbol: '').format(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+
+    Widget netToggle() {
+      return InkWell(
+        onTap: () {
+          setState(() => _net = !_net);
+          _refresh();
+        },
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: _net
+                ? cs.primary.withOpacity(.12)
+                : cs.surfaceVariant.withOpacity(.25),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: _net
+                  ? cs.primary.withOpacity(.30)
+                  : cs.outline.withOpacity(.25),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _net ? Icons.toggle_on : Icons.toggle_off,
+                size: 20,
+                color: _net ? cs.primary : cs.onSurface.withOpacity(.5),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                'Net',
+                style: t.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: _net ? cs.primary : cs.onSurface.withOpacity(.75),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget investorDropdown() {
+      const labels = {0: 'Semua Broker', 1: 'Asing', 2: 'Lokal', 3: 'BUMN'};
+      return PopupMenuButton<int>(
+        initialValue: _investor,
+        onSelected: (v) {
+          setState(() => _investor = v);
+          _refresh();
+        },
+        itemBuilder: (context) => const [
+          PopupMenuItem(value: 0, child: Text('Semua Broker')),
+          PopupMenuItem(value: 1, child: Text('Asing')),
+          PopupMenuItem(value: 2, child: Text('Lokal')),
+          PopupMenuItem(value: 3, child: Text('BUMN')),
+        ],
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: cs.surfaceVariant.withOpacity(.25),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: cs.outline.withOpacity(.25)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                labels[_investor] ?? 'Semua Broker',
+                style: t.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: cs.onSurface.withOpacity(.85),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.arrow_drop_down,
+                size: 18,
+                color: cs.onSurface.withOpacity(.6),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget datePill() => OutlinedButton.icon(
+      onPressed: () async {
+        final today = DateTime.now();
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: _tradeDate ?? today.subtract(const Duration(days: 1)),
+          firstDate: DateTime(today.year - 5),
+          lastDate: today,
+        );
+        if (picked != null) {
+          setState(() => _tradeDate = picked);
+          _refresh();
+        }
+      },
+      icon: const Icon(Icons.calendar_today, size: 16),
+      label: Text(_rangeLabel, style: t.labelMedium),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+
+    return FutureBuilder<List<BrokerSummaryRow>>(
+      future: _futureRows,
+      builder: (context, snap) {
+        final loading = snap.connectionState == ConnectionState.waiting;
+        final error = snap.hasError;
+        final rows = snap.data ?? const <BrokerSummaryRow>[];
+
+        return TabListView(
+          nested: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          children: [
+            // ===== Baris: "Broker Summary" (teks statis) di kiri, "Lihat Daftar Broker" + tanggal di kanan =====
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(
+                  'Broker Summary',
+                  style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.pushNamed(context, AppRoutes.daftarBroker),
+                  style: TextButton.styleFrom(
+                    padding:
+                        EdgeInsets.zero, // 👈 BARU — hilangkan padding default
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    'Lihat Daftar Broker',
+                    style: TextStyle(color: cs.primary),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                investorDropdown(),
+                const SizedBox(width: 8),
+                // netToggle(),
+                Expanded(child: datePill()),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // datePill(),
+            // netToggle(),
+            Align(
+              alignment: Alignment.centerRight,
+              child:
+                  netToggle(), // 👈 dibungkus Align, biar ukurannya sekecil kontennya
+            ),
+            const SizedBox(height: 12),
+
+            _summaryCard(
+              context,
+              rows,
+              loading: loading,
+              error: error,
+              onRetry: _refresh,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ---------- Cards ----------
+
+  Widget _summaryCard(
+    BuildContext context,
+    List<BrokerSummaryRow> rows, {
+    required bool loading,
+    required bool error,
+    required Future<void> Function() onRetry,
+  }) {
+    final t = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final baseHead = t.labelLarge ?? t.bodyMedium ?? const TextStyle();
+    final head = baseHead.copyWith(fontWeight: FontWeight.w700);
+
+    const wCode = 46.0; // Lebar untuk kode (CC, AK)
+    const wNum = 64.0; // Lebar untuk angka (1.37M, 5.03K)
+    const gap = 16.0; // Jarak pembatas antara Buyer dan Seller
+    const padH = 14.0; // Padding horizontal kiri-kanan
+
+    // Total lebar konten = 364 (sangat pas untuk mayoritas layar HP modern)
+    const totalWidth = (wCode * 2) + (wNum * 4) + gap + (padH * 2);
+
+    Widget contentColumn() {
+      if (loading) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          child: SizedBox(
+            width: totalWidth - (padH * 2), // Sesuaikan lebar skeleton
+            // Skeleton bersama (Shimmer + SkeletonBox): dulu kotak di sini
+            // diwarnai surfaceContainerHighest, yang di tema app sama dengan
+            // warna kartu, sehingga tabel tampak kosong selama memuat.
+            child: Shimmer(
+              child: Column(
+                children: List.generate(
+                  5,
+                  (i) => const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: SkeletonBox(height: 44, radius: 10),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      if (error) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+          child: SizedBox(
+            width:
+                MediaQuery.of(context).size.width - 60, // Biar tetep di tengah
+            child: Column(
+              children: [
+                const Icon(Icons.warning_amber_rounded, size: 40),
+                const SizedBox(height: 8),
+                Text('Gagal memuat data', style: t.titleMedium),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      final top = rows.take(5).toList(); // Batasi 5 baris saja untuk ringkasan
+      if (top.isEmpty) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Center(child: Text('Tidak ada data')),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // --- HEADER TABEL ---
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: padH, vertical: 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: wCode,
+                  child: Center(
+                    child: Text(_net ? 'Net Buy' : 'Buyer', style: head),
+                  ), // 👈 diubah
+                ),
+                SizedBox(
+                  width: wNum,
+                  child: Center(
+                    child: Text(_net ? 'Net Lot' : 'B.Lot', style: head),
+                  ), // 👈 diubah
+                ),
+                SizedBox(
+                  width: wNum,
+                  child: Center(child: Text('B.Avg', style: head)), // tetap
+                ),
+
+                const SizedBox(width: gap),
+
+                SizedBox(
+                  width: wCode,
+                  child: Center(
+                    child: Text(_net ? 'Net Sell' : 'Seller', style: head),
+                  ), // 👈 diubah
+                ),
+                SizedBox(
+                  width: wNum,
+                  child: Center(
+                    child: Text(_net ? 'Net Lot' : 'S.Lot', style: head),
+                  ), // 👈 diubah
+                ),
+                SizedBox(
+                  width: wNum,
+                  child: Center(child: Text('S.Avg', style: head)), // tetap
+                ),
+              ],
+            ),
+          ),
+
+          // --- DIVIDER ATAS ---
+          Container(
+            height: 1,
+            width: totalWidth,
+            color: cs.outline.withOpacity(.12),
+          ),
+
+          // --- BODY ROWS ---
+          ...top.asMap().entries.map((entry) {
+            final i = entry.key;
+            final r = entry.value;
+
+            final buyerNumStyle = t.bodyMedium?.copyWith(
+              color: Colors.greenAccent,
+              fontWeight: FontWeight.w700,
+            );
+            final sellerNumStyle = t.bodyMedium?.copyWith(
+              color: Colors.redAccent,
+              fontWeight: FontWeight.w700,
+            );
+            // Baris muncul bertahap dari atas setiap data baru tiba (dibuka
+            // pertama kali, ganti filter/tanggal, Net), karena saat memuat
+            // tabel diganti skeleton sehingga barisnya dibuat ulang.
+            return StaggerIn(
+              index: i,
+              offset: 10,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: padH,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        // SISI BUYER
+                        SizedBox(
+                          width: wCode,
+                          child: Center(
+                            // Dibungkus Center
+                            child: Text(
+                              r.buyerCode,
+                              style: t.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: _buyerColor(r.buyerCode, cs),
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: wNum,
+                          child: Center(
+                            // Angka B.Lot fix warna HIJAU
+                            child: Text(_fmtNum(r.bLot), style: buyerNumStyle),
+                          ),
+                        ),
+                        SizedBox(
+                          width: wNum,
+                          child: Center(
+                            // Angka B.Avg fix warna HIJAU
+                            child: Text(
+                              formatPriceFull(r.bAvg),
+                              style: buyerNumStyle,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(width: gap),
+
+                        // SISI SELLER
+                        SizedBox(
+                          width: wCode,
+                          child: Center(
+                            // Dibungkus Center
+                            child: Text(
+                              r.sellerCode,
+                              style: t.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: _sellerColor(r.sellerCode, cs),
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: wNum,
+                          child: Center(
+                            // Angka S.Lot fix warna MERAH
+                            child: Text(_fmtNum(r.sLot), style: sellerNumStyle),
+                          ),
+                        ),
+                        SizedBox(
+                          width: wNum,
+                          child: Center(
+                            // Angka S.Avg fix warna MERAH
+                            child: Text(
+                              formatPriceFull(r.sAvg),
+                              style: sellerNumStyle,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // --- DIVIDER BAWAH ---
+                  if (i != top.length - 1)
+                    Container(
+                      height: 1,
+                      width: totalWidth,
+                      color: cs.outline.withOpacity(.06),
+                    ),
+                ],
+              ),
+            );
+          }).toList(),
+        ],
+      );
+    }
+
+    return Card(
+      elevation: 0,
+      color: cs.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        children: [
+          // BUNGKUS TABEL DENGAN HORIZONTAL SCROLL
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics:
+                const BouncingScrollPhysics(), // Scroll halus gaya iOS/Android
+            child: contentColumn(),
+          ),
+
+          // TOMBOL EXPAND TETAP DI TENGAH (Di luar area scroll)
+          if (!loading && !error && rows.isNotEmpty) ...[
+            Divider(height: 1, color: cs.outline.withOpacity(.12)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 6, 0, 12),
+              child: IconButton(
+                onPressed: () async {
+                  final parent = context
+                      .findAncestorWidgetOfExactType<StockDetailPage>();
+                  // Harga sama dengan header detail (live kalau ada), bukan
+                  // harga dari daftar saham saat halaman dibuka.
+                  final p = context.read<StockDetailProvider>();
+                  final d =
+                      p.detail?.ticker.toUpperCase() == _ticker.toUpperCase()
+                      ? p.detail
+                      : null;
+                  final last =
+                      p.liveLast ?? d?.lastPrice ?? parent?.price.toDouble();
+                  final prev = d?.prevClose;
+                  final res = await Navigator.pushNamed(
+                    context,
+                    AppRoutes.brokerInfo,
+                    arguments: {
+                      'ticker': _ticker,
+                      'companyName': parent?.company ?? '',
+                      'logoUrl': parent?.logoUrl ?? '',
+                      'price': last,
+                      'change':
+                          p.liveChangePoint ??
+                          (last != null && prev != null
+                              ? last - prev
+                              : parent?.change),
+                      'changePct':
+                          p.liveChangePct ??
+                          _safeChangePct(last, prev) ??
+                          parent?.changePct,
+                      'tradeDate':
+                          _resolvedDate ??
+                          _tradeDate, // 👈 pakai hasil fix sebelumnya juga
+                      'brokerType': _brokerTypeKey(_investor),
+                      'net': _net,
+                    },
+                  );
+                  if (!context.mounted) return;
+                  // Tab yang dipilih di halaman Informasi Broker penuh.
+                  final tabs = DefaultTabController.maybeOf(context);
+                  if (tabs == null) return;
+                  if (res == 0) {
+                    tabs.animateTo(0);
+                  } else if (res == 1) {
+                    tabs.animateTo(1); // Key Statistics kini tab sungguhan
+                  }
+                },
+                icon: Icon(Icons.expand_more, color: cs.primary),
+                tooltip: 'Lihat broker summary lengkap',
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 /* ---------- Pinned TabBar (Sliver header) ---------- */
 
