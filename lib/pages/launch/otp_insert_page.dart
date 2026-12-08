@@ -1,3 +1,5 @@
+import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_routes.dart';
@@ -5,7 +7,6 @@ import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cuan_app/utils/form_styles.dart';
-import 'package:cuan_app/components/gradient_border_button.dart';
 import 'package:provider/provider.dart';
 
 // Tetap di file ini ya biar gampang dipakai di AppRoutes (alias import)
@@ -35,28 +36,12 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
   final _otpFieldKey = GlobalKey<FormFieldState<String>>();
   final _otpFocus = FocusNode();
   bool _submitting = false;
+  bool _resending = false; // _submitting karena kirim ulang, bukan verifikasi
   String? _error;
 
   Timer? _timer;
   int _secondsLeft = 0;
   String? _challengeId; // aktif
-
-  // gradient tokens (konsisten layar lain)
-  static const _borderGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF00A9B8), Color(0xFF263238)],
-  );
-  static const _darkBg = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF2B2B2B), Color(0xFF000000)],
-  );
-  static const _lightBg = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFFFFFF), Color(0xFFF3F3F3)],
-  );
 
   bool _hydrated = false;
   @override
@@ -152,6 +137,7 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
     if (_submitting) return;
     setState(() {
       _submitting = true;
+      _resending = true;
       _error = null;
     });
     try {
@@ -174,13 +160,22 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('OTP dikirim ulang')));
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Kesalahan jaringan saat kirim ulang.')),
+        SnackBar(
+          content: Text(
+            friendlyError(e, fallback: 'Gagal mengirim ulang OTP. Coba lagi.'),
+          ),
+        ),
       );
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _resending = false;
+        });
+      }
     }
   }
 
@@ -226,7 +221,6 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
           );
 
     // background untuk tombol sekunder
-    final innerBg = isLight ? _lightBg : _darkBg;
 
     return Scaffold(
       appBar: AppBar(
@@ -369,26 +363,40 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
                 },
               ),
             ),
+            // A2: tanda sedang memverifikasi / mengirim ulang kode.
+            AnimatedSize(
+              duration: const Duration(milliseconds: 180),
+              child: _submitting
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Row(
+                        children: [
+                          const CuanSpinner.inline(),
+                          const SizedBox(width: 10),
+                          Text(
+                            _resending
+                                ? 'Mengirim ulang kode…'
+                                : 'Memverifikasi…',
+                            style: tt.bodyMedium?.copyWith(
+                              color: cs.onSurface.withValues(alpha: .75),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
             if (_error != null) ...[
               const SizedBox(height: 10),
-              Text(_error!, style: TextStyle(color: Colors.red[400])),
+              Text(_error!, style: TextStyle(color: cs.error)),
             ],
             const SizedBox(height: 28),
 
             // Tombol sekunder (gradient-border gelap) — sesuai screenshot
-            GradientBorderButton(
+            AppButton.secondary(
               label: "Coba Metode Lainnya",
-              borderGradient: _borderGradient,
-              backgroundGradient: innerBg,
-              textStyle: tt.labelLarge?.copyWith(
-                color: cs.onSurface,
-                fontWeight: FontWeight.w700,
-              ),
-              onPressed: () => Navigator.pop(context),
               height: 48,
-              radius: 28,
-              borderThickness: 1.5,
-              shadow: true,
+              onPressed: _submitting ? null : () => Navigator.pop(context),
             ),
 
             const SizedBox(height: 12),

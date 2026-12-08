@@ -1,4 +1,4 @@
-import 'package:cuan_app/components/gradient_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/pages/payments/premium_agreement_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
@@ -19,12 +19,6 @@ class CommunityPage extends StatefulWidget {
 }
 
 class _CommunityPageState extends State<CommunityPage> {
-  static const _ctaGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
-  );
-
   /// Status member terakhir yang sudah pasti (null = profil belum termuat).
   /// Dipakai untuk merayakan perubahan non-member → member (selesai bayar),
   /// bukan saat halaman dibuka oleh member atau profil baru termuat.
@@ -105,16 +99,9 @@ class _CommunityPageState extends State<CommunityPage> {
                           ),
                         ),
                         const SizedBox(height: 20),
-                        GradientButton(
+                        AppButton(
                           label: "Lanjutkan",
-                          gradient: _ctaGradient,
                           height: 50,
-                          radius: 26,
-                          shadow: true,
-                          textStyle: tt.labelLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
                           onPressed: () async {
                             Navigator.pop(context);
                             await p.openLink(context);
@@ -284,16 +271,11 @@ class _CommunityPageState extends State<CommunityPage> {
                     )
                   : KeyedSubtree(
                       key: const ValueKey('join'),
-                      child: GradientButton(
-                        label: p.loading ? "Memuat..." : "Join Sekarang!",
-                        gradient: _ctaGradient,
+                      child: AppButton(
+                        label: "Join Sekarang!",
+                        loadingLabel: "Memuat…",
+                        loading: p.loading,
                         height: 54,
-                        radius: 28,
-                        shadow: true,
-                        textStyle: t.textTheme.titleSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
                         onPressed: () async {
                           final paid = await Navigator.push<bool>(
                             context,

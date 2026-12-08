@@ -1,7 +1,6 @@
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:cuan_app/components/gradient_button.dart';
-import 'package:cuan_app/components/gradient_border_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/validators.dart';
@@ -64,21 +63,6 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
   }
 
   // === Gradient tokens (selaras dgn Login/Register) ===
-  static const _filledTeal = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
-  );
-  static const _borderCyanToBlueGrey = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF00A9B8), Color(0xFF263238)],
-  );
-  static const _darkBg = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF2B2B2B), Color(0xFF000000)],
-  );
 
   // helper compose validator
   String? Function(String?) _v(List<String? Function(String?)> vs) {
@@ -132,32 +116,40 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
     final ok = _formKey.currentState?.validate() ?? false;
     if (!ok) return;
 
-   setState(() => _submitting = true);
+    setState(() => _submitting = true);
 
-  final auth = context.read<AuthProvider>();
-  final err = await auth.submitRegister(
-    password: _passwordController.text,
-    username: _usernameController.text.trim().isEmpty ? null : _usernameController.text.trim(),
-    birthPlace: _pobController.text.trim().isEmpty ? null : _pobController.text.trim(),
-    birthDate: _dobController.text.trim().isEmpty ? null : _dobController.text.trim(), // "YYYY-MM-DD"
-    domicile: _domicileController.text.trim().isEmpty ? null : _domicileController.text.trim(),
-    // pilih salah satu:
-    // autoLogin: false, // → setelah register, arahkan ke login
-    autoLogin: true,      // → setelah register, langsung login
-  );
+    final auth = context.read<AuthProvider>();
+    final err = await auth.submitRegister(
+      password: _passwordController.text,
+      username: _usernameController.text.trim().isEmpty
+          ? null
+          : _usernameController.text.trim(),
+      birthPlace: _pobController.text.trim().isEmpty
+          ? null
+          : _pobController.text.trim(),
+      birthDate: _dobController.text.trim().isEmpty
+          ? null
+          : _dobController.text.trim(), // "YYYY-MM-DD"
+      domicile: _domicileController.text.trim().isEmpty
+          ? null
+          : _domicileController.text.trim(),
+      // pilih salah satu:
+      // autoLogin: false, // → setelah register, arahkan ke login
+      autoLogin: true, // → setelah register, langsung login
+    );
 
-  setState(() => _submitting = false);
+    setState(() => _submitting = false);
 
-  if (err == null) {
-    // Sukses:
-    // Jika autoLogin=false → ke halaman login
-    // Navigator.pushNamedAndRemoveUntil(context, AppRoutes.login, (_) => false);
+    if (err == null) {
+      // Sukses:
+      // Jika autoLogin=false → ke halaman login
+      // Navigator.pushNamedAndRemoveUntil(context, AppRoutes.login, (_) => false);
 
-    // Jika autoLogin=true dan kamu mau verifikasi OTP → sekarang sudah punya token
-    Navigator.pushNamed(context, AppRoutes.otpMetode);
-  } else {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-  }
+      // Jika autoLogin=true dan kamu mau verifikasi OTP → sekarang sudah punya token
+      Navigator.pushNamed(context, AppRoutes.otpMetode);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+    }
   }
 
   @override
@@ -165,7 +157,6 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
-    final isLight = theme.brightness == Brightness.light;
 
     return Scaffold(
       appBar: AppBar(
@@ -222,12 +213,15 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           context,
                           label: "Username",
                           hint: "Enter Username",
-                          prefix: Icon(Icons.person_outline,
-                              color: cs.onSurface.withValues(alpha: .7)),
+                          prefix: Icon(
+                            Icons.person_outline,
+                            color: cs.onSurface.withValues(alpha: .7),
+                          ),
                         ),
-                        validator: _v(
-                          [Validators.required('Wajib diisi'), Validators.minLength(3, 'Username')],
-                        ),
+                        validator: _v([
+                          Validators.required('Wajib diisi'),
+                          Validators.minLength(3, 'Username'),
+                        ]),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -250,12 +244,16 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           context,
                           label: "Tanggal Lahir",
                           hint: "YYYY-MM-DD",
-                          prefix: Icon(Icons.calendar_today_outlined,
-                              color: cs.onSurface.withValues(alpha: .7)),
+                          prefix: Icon(
+                            Icons.calendar_today_outlined,
+                            color: cs.onSurface.withValues(alpha: .7),
+                          ),
                           suffix: IconButton(
                             tooltip: 'Pilih tanggal',
-                            icon: Icon(Icons.event,
-                                color: cs.onSurface.withValues(alpha: .7)),
+                            icon: Icon(
+                              Icons.event,
+                              color: cs.onSurface.withValues(alpha: .7),
+                            ),
                             onPressed: _pickDate,
                           ),
                         ),
@@ -286,8 +284,10 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           context,
                           label: "Tempat Lahir",
                           hint: "Enter Place of Birth",
-                          prefix: Icon(Icons.location_on_outlined,
-                              color: cs.onSurface.withValues(alpha: .7)),
+                          prefix: Icon(
+                            Icons.location_on_outlined,
+                            color: cs.onSurface.withValues(alpha: .7),
+                          ),
                         ),
                         validator: _v([Validators.required('Wajib diisi')]),
                       ),
@@ -310,8 +310,10 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           context,
                           label: "Domisili",
                           hint: "Enter Domicile",
-                          prefix: Icon(Icons.home_outlined,
-                              color: cs.onSurface.withValues(alpha: .7)),
+                          prefix: Icon(
+                            Icons.home_outlined,
+                            color: cs.onSurface.withValues(alpha: .7),
+                          ),
                         ),
                         validator: _v([Validators.required('Wajib diisi')]),
                       ),
@@ -336,11 +338,14 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           label: "Password",
                           helper: "Minimal 8 karakter",
                           hint: "Enter Password",
-                          prefix: Icon(Icons.lock_outline,
-                              color: cs.onSurface.withValues(alpha: .7)),
+                          prefix: Icon(
+                            Icons.lock_outline,
+                            color: cs.onSurface.withValues(alpha: .7),
+                          ),
                           suffix: IconButton(
-                            tooltip:
-                                _isPasswordVisible ? 'Sembunyikan' : 'Tampilkan',
+                            tooltip: _isPasswordVisible
+                                ? 'Sembunyikan'
+                                : 'Tampilkan',
                             icon: Icon(
                               _isPasswordVisible
                                   ? Icons.visibility_off
@@ -348,12 +353,14 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                               color: cs.onSurface.withValues(alpha: .7),
                             ),
                             onPressed: () => setState(
-                                () => _isPasswordVisible = !_isPasswordVisible),
+                              () => _isPasswordVisible = !_isPasswordVisible,
+                            ),
                           ),
                         ),
-                        validator: _v(
-                          [Validators.required('Wajib diisi'), Validators.minLength(8, 'Password')],
-                        ),
+                        validator: _v([
+                          Validators.required('Wajib diisi'),
+                          Validators.minLength(8, 'Password'),
+                        ]),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -374,8 +381,10 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                           context,
                           label: "Konfirmasi Password",
                           hint: "Confirm Password",
-                          prefix: Icon(Icons.lock_outline,
-                              color: cs.onSurface.withValues(alpha: .7)),
+                          prefix: Icon(
+                            Icons.lock_outline,
+                            color: cs.onSurface.withValues(alpha: .7),
+                          ),
                           suffix: IconButton(
                             tooltip: _isConfirmPasswordVisible
                                 ? 'Sembunyikan'
@@ -386,14 +395,18 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
                                   : Icons.visibility,
                               color: cs.onSurface.withValues(alpha: .7),
                             ),
-                            onPressed: () => setState(() =>
-                                _isConfirmPasswordVisible =
-                                    !_isConfirmPasswordVisible),
+                            onPressed: () => setState(
+                              () => _isConfirmPasswordVisible =
+                                  !_isConfirmPasswordVisible,
+                            ),
                           ),
                         ),
                         validator: _v([
                           Validators.required('Wajib diisi'),
-                          Validators.match(_passwordController, 'Konfirmasi tidak cocok'),
+                          Validators.match(
+                            _passwordController,
+                            'Konfirmasi tidak cocok',
+                          ),
                         ]),
                       ),
                     ),
@@ -405,36 +418,13 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
             const SizedBox(height: 32),
 
             // ===== Button: light = filled teal, dark = gradient border =====
-            if (isLight)
-              GradientButton(
-                label: "Daftar",
-                gradient: _filledTeal,
-                textStyle: tt.labelLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-                onPressed: _submitting ? null : _submit,
-                height: 52,
-                radius: 28,
-                shadow: true,
-              )
-            else
-              GradientBorderButton(
-                label: "Daftar",
-                borderGradient: _borderCyanToBlueGrey,
-                backgroundGradient: _darkBg,
-                textStyle: tt.labelLarge?.copyWith(
-                  color: cs.onSurface,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-                onPressed: _submitting ? null : _submit,
-                height: 52,
-                radius: 30,
-                borderThickness: 1.5,
-                shadow: true,
-              ),
+            AppButton(
+              label: "Daftar",
+              loadingLabel: "Mendaftarkan…",
+              loading: _submitting,
+              fontSize: 18,
+              onPressed: _submit,
+            ),
 
             const SizedBox(height: 20),
           ],

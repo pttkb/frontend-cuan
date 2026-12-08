@@ -1,5 +1,4 @@
-import 'package:cuan_app/components/gradient_border_button.dart';
-import 'package:cuan_app/components/gradient_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/validators.dart';
@@ -12,22 +11,6 @@ import 'package:provider/provider.dart';
 /// -> pop-up konfirmasi -> "Ya, saya setuju" -> backend kirim link atur ulang password ke email
 /// -> halaman berhasil -> "Kembali" -> halaman login.
 /// Password baru dibuat di halaman web dari link di email, bukan di dalam app.
-
-const _tealGradient = LinearGradient(
-  begin: Alignment.centerLeft,
-  end: Alignment.centerRight,
-  colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
-);
-const _borderGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFF00A9B8), Color(0xFF263238)],
-);
-const _darkBgGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFF2B2B2B), Color(0xFF000000)],
-);
 
 String _networkMessage(DioException e) {
   final offline =
@@ -109,15 +92,6 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
-    final isLight = theme.brightness == Brightness.light;
-
-    final buttonText = tt.labelLarge?.copyWith(
-      color: isLight ? Colors.white : cs.onSurface,
-      fontWeight: FontWeight.w700,
-      fontSize: 16,
-    );
-    final label = _checking ? 'Memeriksa...' : 'Kirim';
-    final VoidCallback? onPressed = _checking ? null : _submit;
 
     return Scaffold(
       appBar: AppBar(
@@ -179,28 +153,13 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               ),
             ),
             const SizedBox(height: 28),
-            if (isLight)
-              GradientButton(
-                label: label,
-                gradient: _tealGradient,
-                textStyle: buttonText,
-                onPressed: onPressed,
-                height: 48,
-                radius: 24,
-                shadow: true,
-              )
-            else
-              GradientBorderButton(
-                label: label,
-                borderGradient: _borderGradient,
-                backgroundGradient: _darkBgGradient,
-                textStyle: buttonText,
-                onPressed: onPressed,
-                height: 48,
-                radius: 24,
-                borderThickness: 1.5,
-                shadow: true,
-              ),
+            AppButton(
+              label: 'Kirim',
+              loadingLabel: 'Memeriksa…',
+              loading: _checking,
+              height: 48,
+              onPressed: _submit,
+            ),
           ],
         ),
       ),
@@ -302,16 +261,11 @@ class _ForgotPasswordConfirmSheetState
               const SizedBox(height: 28),
               SizedBox(
                 width: 190,
-                child: GradientButton(
-                  label: _loading ? 'Mengirim...' : 'Ya, saya setuju',
-                  gradient: _tealGradient,
-                  textStyle: tt.titleMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  onPressed: _loading ? null : _agree,
-                  height: 52,
-                  radius: 26,
+                child: AppButton(
+                  label: 'Ya, saya setuju',
+                  loadingLabel: 'Mengirim…',
+                  loading: _loading,
+                  onPressed: _agree,
                 ),
               ),
             ],
@@ -351,16 +305,10 @@ class ForgotPasswordSentPage extends StatelessWidget {
                 const SizedBox(height: 28),
                 SizedBox(
                   width: 150,
-                  child: GradientButton(
+                  child: AppButton(
                     label: 'Kembali',
-                    gradient: _tealGradient,
-                    textStyle: tt.titleMedium?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    onPressed: () => Navigator.pop(context),
                     height: 48,
-                    radius: 24,
+                    onPressed: () => Navigator.pop(context),
                   ),
                 ),
               ],

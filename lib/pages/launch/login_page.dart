@@ -2,8 +2,7 @@ import 'package:cuan_app/components/auth_switch_link.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/config/app_routes.dart';
-import 'package:cuan_app/components/gradient_button.dart';
-import 'package:cuan_app/components/gradient_border_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/pages/launch/forgot_password_page.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/validators.dart';
@@ -41,21 +40,6 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   // Gradients
-  static const _loginGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
-  );
-  static const _borderGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF00A9B8), Color(0xFF263238)],
-  );
-  static const _darkBgGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF2B2B2B), Color(0xFF000000)],
-  );
 
   // helper compose validator
   String? Function(String?) _v(List<String? Function(String?)> vs) {
@@ -79,7 +63,10 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  bool _submitting = false;
+
   void _submit() async {
+    if (_submitting) return; // cegah terkirim dua kali
     // Paksa validasi semua field saat tombol ditekan
     final ok = _formKey.currentState?.validate() ?? false;
     if (!ok) return;
@@ -89,9 +76,11 @@ class _LoginPageState extends State<LoginPage> {
 
     // panggil provider
     final auth = context.read<AuthProvider>();
+    setState(() => _submitting = true);
     final err = await auth.login(email, password);
 
     if (!mounted) return;
+    setState(() => _submitting = false);
 
     if (err == null) {
       // Kontak OTP (email + nomor tersamar) dibaca halaman berikutnya dari AuthProvider.
@@ -114,7 +103,6 @@ class _LoginPageState extends State<LoginPage> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
-    final isLight = theme.brightness == Brightness.light;
 
     return Scaffold(
       // AppBar hanya ikon back
@@ -257,36 +245,13 @@ class _LoginPageState extends State<LoginPage> {
             const SizedBox(height: 32),
 
             // ===== Button =====
-            if (isLight)
-              GradientButton(
-                label: "Masuk",
-                gradient: _loginGradient,
-                textStyle: tt.labelLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-                onPressed: _submit,
-                height: 52,
-                radius: 28,
-                shadow: true,
-              )
-            else
-              GradientBorderButton(
-                label: "Masuk",
-                borderGradient: _borderGradient,
-                backgroundGradient: _darkBgGradient,
-                textStyle: tt.labelLarge?.copyWith(
-                  color: cs.onSurface,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-                onPressed: _submit,
-                height: 52,
-                radius: 30,
-                borderThickness: 1.5,
-                shadow: true,
-              ),
+            AppButton(
+              label: "Masuk",
+              loadingLabel: "Memeriksa…",
+              loading: _submitting,
+              fontSize: 18,
+              onPressed: _submit,
+            ),
 
             const SizedBox(height: 12),
             AuthSwitchLink(

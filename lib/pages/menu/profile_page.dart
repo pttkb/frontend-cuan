@@ -1,6 +1,6 @@
 // lib/pages/screen/profile_page.dart
 import 'package:cuan_app/components/default_avatar.dart';
-import 'package:cuan_app/components/gradient_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/request/update_me_request.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
@@ -48,13 +48,6 @@ class _ProfilePageState extends State<ProfilePage> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
-    // kalau kamu sudah punya _loginGradient, ganti variable ini ke punyamu
-    const _logoutGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFF00B8D4), Color(0xFF0077B6)],
-    );
-
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -91,21 +84,17 @@ class _ProfilePageState extends State<ProfilePage> {
                           ),
                         ),
                         const SizedBox(height: 24),
-                        GradientButton(
+                        AppButton.destructive(
                           label: "Logout",
-                          gradient:
-                              _logoutGradient, // atau _loginGradient milikmu
-                          textStyle: tt.labelLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          height: 52,
-                          radius: 28,
-                          shadow: true,
                           onPressed: () {
                             Navigator.pop(context); // tutup sheet
                             onConfirm?.call(); // eksekusi logout nyata
                           },
+                        ),
+                        const SizedBox(height: 12),
+                        AppButton.secondary(
+                          label: "Batal",
+                          onPressed: () => Navigator.pop(context),
                         ),
                       ],
                     ),

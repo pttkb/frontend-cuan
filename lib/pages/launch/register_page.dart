@@ -3,8 +3,7 @@ import 'package:cuan_app/components/auth_switch_link.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:cuan_app/components/gradient_button.dart';
-import 'package:cuan_app/components/gradient_border_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/validators.dart';
@@ -57,23 +56,6 @@ class _RegisterPageState extends State<RegisterPage> {
   }
 
   // === Gradients (konsisten) ===
-  static const _loginGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
-  );
-
-  static const _borderGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF00A9B8), Color(0xFF263238)],
-  );
-
-  static const _darkBgGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF2B2B2B), Color(0xFF000000)],
-  );
 
   // helper compose validator
   String? Function(String?) _v(List<String? Function(String?)> vs) {
@@ -234,13 +216,9 @@ class _RegisterPageState extends State<RegisterPage> {
                           ),
                         ),
                         const SizedBox(height: 24),
-                        GradientButton(
+                        AppButton(
                           label: "Ya, saya setuju",
-                          gradient: _loginGradient,
-                          textStyle: tt.labelLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          height: 50,
                           onPressed: () {
                             Navigator.pop(context);
                             // Navigator.pushNamed(
@@ -249,9 +227,6 @@ class _RegisterPageState extends State<RegisterPage> {
                             // );
                             onAgree();
                           },
-                          height: 50,
-                          radius: 26,
-                          shadow: true,
                         ),
                       ],
                     ),
@@ -349,14 +324,9 @@ class _RegisterPageState extends State<RegisterPage> {
                         const SizedBox(height: 24),
 
                         // Tombol: Ganti Email/No HP (tutup sheet, fokus ke field yang bermasalah)
-                        GradientBorderButton(
+                        AppButton.secondary(
                           label: "Ganti Email/No HP",
-                          borderGradient: _borderGradient,
-                          backgroundGradient: _darkBgGradient,
-                          textStyle: tt.labelLarge?.copyWith(
-                            color: cs.onSurface,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          height: 50,
                           onPressed: () {
                             Navigator.pop(context);
 
@@ -379,28 +349,17 @@ class _RegisterPageState extends State<RegisterPage> {
                               FocusScope.of(context).requestFocus(_emailFocus);
                             }
                           },
-                          height: 50,
-                          radius: 26,
-                          borderThickness: 1.5,
-                          shadow: true,
                         ),
                         const SizedBox(height: 12),
 
                         // Tombol: Masuk (navigate ke halaman login)
-                        GradientButton(
+                        AppButton(
                           label: "Masuk",
-                          gradient: _loginGradient,
-                          textStyle: tt.labelLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          height: 50,
                           onPressed: () {
                             Navigator.pop(context);
                             Navigator.pushNamed(context, AppRoutes.login);
                           },
-                          height: 50,
-                          radius: 26,
-                          shadow: true,
                         ),
                       ],
                     ),
@@ -466,7 +425,6 @@ class _RegisterPageState extends State<RegisterPage> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tt = theme.textTheme;
-    final isLight = theme.brightness == Brightness.light;
 
     return Scaffold(
       // AppBar: hanya back
@@ -644,65 +602,13 @@ class _RegisterPageState extends State<RegisterPage> {
 
             const SizedBox(height: 32),
 
-            // ===== Button: light = filled teal, dark = gradient border =====
-            if (isLight)
-              // GradientButton(
-              //   label: "Lanjutkan",
-              //   gradient: _loginGradient,
-              //   textStyle: tt.labelLarge?.copyWith(
-              //     color: Colors.white,
-              //     fontWeight: FontWeight.w700,
-              //     fontSize: 18,
-              //   ),
-              //   onPressed: _continue,
-              //   height: 52,
-              //   radius: 28,
-              //   shadow: true,
-              // )
-              GradientButton(
-                label: _checking ? "Memeriksa..." : "Lanjutkan",
-                gradient: _loginGradient,
-                textStyle: tt.labelLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-                onPressed: _checking ? null : _continue,
-                height: 52,
-                radius: 28,
-                shadow: true,
-              )
-            else
-              // GradientBorderButton(
-              //   label: "Lanjutkan",
-              //   borderGradient: _borderGradient,
-              //   backgroundGradient: _darkBgGradient,
-              //   textStyle: tt.labelLarge?.copyWith(
-              //     color: cs.onSurface,
-              //     fontWeight: FontWeight.w700,
-              //     fontSize: 18,
-              //   ),
-              //   onPressed: _continue,
-              //   height: 52,
-              //   radius: 30,
-              //   borderThickness: 1.5,
-              //   shadow: true,
-              // ),
-              GradientBorderButton(
-                label: _checking ? "Memeriksa..." : "Lanjutkan",
-                borderGradient: _borderGradient,
-                backgroundGradient: _darkBgGradient,
-                textStyle: tt.labelLarge?.copyWith(
-                  color: cs.onSurface,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                ),
-                onPressed: _checking ? null : _continue,
-                height: 52,
-                radius: 30,
-                borderThickness: 1.5,
-                shadow: true,
-              ),
+            AppButton(
+              label: "Lanjutkan",
+              loadingLabel: "Memeriksa…",
+              loading: _checking,
+              fontSize: 18,
+              onPressed: _continue,
+            ),
 
             const SizedBox(height: 12),
             AuthSwitchLink(

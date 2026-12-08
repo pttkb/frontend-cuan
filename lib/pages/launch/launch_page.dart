@@ -1,5 +1,4 @@
-import 'package:cuan_app/components/gradient_border_button.dart';
-import 'package:cuan_app/components/gradient_button.dart';
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/gradient_text.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:flutter/material.dart';
@@ -17,34 +16,6 @@ class LaunchPage extends StatelessWidget {
       Color(0xFF006E72), // paling gelap (kanan)
     ],
     stops: [0.0, 0.58, 1.0],
-  );
-
-  /// Tombol Login (teal)
-  static const loginGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
-  );
-
-  /// Border gradien untuk tombol Daftar
-  static const daftarBorderGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF00A9B8), Color(0xFF263238)], // blueGrey 900
-  );
-
-  /// Background tombol Daftar untuk LIGHT
-  static const daftarBgLight = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFFFFFFF), Color(0xFFF3F3F3)],
-  );
-
-  /// Background tombol Daftar untuk DARK
-  static const daftarBgDark = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFF2B2B2B), Color(0xFF000000)],
   );
 
   @override
@@ -110,19 +81,11 @@ class LaunchPage extends StatelessWidget {
                     const SizedBox(height: 44),
 
                     // LOGIN: gradien teal
-                    GradientButton(
+                    AppButton(
                       label: "Login",
-                      gradient: loginGradient,
-                      textStyle: tt.labelLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 20, // 20–22 nyaman untuk tinggi 52
-                      ),
+                      fontSize: 20,
                       onPressed: () =>
                           Navigator.pushNamed(context, AppRoutes.login),
-                      height: 52,
-                      radius: 28,
-                      shadow: true,
                     ),
 
                     const SizedBox(height: 18),
@@ -147,26 +110,11 @@ class LaunchPage extends StatelessWidget {
                     const SizedBox(height: 18),
 
                     // DAFTAR: border gradien + background beda untuk light/dark
-                    GradientBorderButton(
+                    AppButton.secondary(
                       label: "Daftar",
-                      borderGradient: daftarBorderGradient,
-                      backgroundGradient: isLight
-                          ? daftarBgLight
-                          : daftarBgDark,
-                      textStyle: tt.labelLarge?.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 20,
-                      ),
+                      fontSize: 20,
                       onPressed: () =>
                           Navigator.pushNamed(context, AppRoutes.register),
-                      height: 52,
-                      radius: 30,
-                      borderThickness: 1.5,
-                      shadow: true,
-                      shadowColor: isLight
-                          ? Colors.black.withValues(alpha: .12)
-                          : null,
                     ),
                   ],
                 ),
