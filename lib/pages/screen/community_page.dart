@@ -1,8 +1,10 @@
 import 'package:cuan_app/components/gradient_button.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/pages/payments/premium_agreement_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/community_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -22,6 +24,18 @@ class _CommunityPageState extends State<CommunityPage> {
     end: Alignment.centerRight,
     colors: [Color(0xFF00A3A8), Color(0xFF006E72)],
   );
+
+  /// Status member terakhir yang sudah pasti (null = profil belum termuat).
+  /// Dipakai untuk merayakan perubahan non-member → member (selesai bayar),
+  /// bukan saat halaman dibuka oleh member atau profil baru termuat.
+  bool? _knownMember;
+  bool _celebrate = false;
+
+  void _trackMembership(bool? member) {
+    if (member == null) return;
+    if (_knownMember == false && member) _celebrate = true;
+    _knownMember = member;
+  }
 
   Future<void> _openCommunityLink(BuildContext context) async {
     final ok = await canLaunchUrl(CommunityPage._communityUri);
@@ -142,6 +156,17 @@ class _CommunityPageState extends State<CommunityPage> {
     final auth = context.watch<AuthProvider>();
     final me = auth.me;
     final isMember = me?.isMember == true;
+    _trackMembership(me == null ? null : isMember);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+
+    // Muncul bertahap tiap kali tab dibuka (halaman dibangun ulang per tab).
+    Widget stagger(int i, Widget child) => StaggerIn(
+      index: i,
+      step: const Duration(milliseconds: 70),
+      duration: const Duration(milliseconds: 420),
+      offset: 16,
+      child: child,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -155,64 +180,73 @@ class _CommunityPageState extends State<CommunityPage> {
           const SizedBox(height: 12),
 
           // Ilustrasi – ganti dengan asset sendiri jika ada
-          Center(
-            child: Image.asset(
-              'assets/readme/community.png',
-              width: 260,
-              height: 260,
-              fit: BoxFit.contain,
+          stagger(
+            0,
+            Center(
+              child: Image.asset(
+                'assets/readme/community.png',
+                width: 260,
+                height: 260,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
           const SizedBox(height: 30),
 
           // Brand row
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(
-                  height: 32,
-                  child: Image.asset(
-                    'assets/splash/logo.png',
-                    fit: BoxFit.contain,
+          stagger(
+            1,
+            Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    height: 32,
+                    child: Image.asset(
+                      'assets/splash/logo.png',
+                      fit: BoxFit.contain,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'CUAN',
-                      style: t.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF00A3A8),
-                        letterSpacing: .5,
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'CUAN',
+                        style: t.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF00A3A8),
+                          letterSpacing: .5,
+                        ),
                       ),
-                    ),
-                    Text(
-                      'DIGITAL NUSANTARA',
-                      style: t.textTheme.labelLarge?.copyWith(
-                        color: cs.onSurface.withOpacity(.85),
-                        letterSpacing: 1.1,
+                      Text(
+                        'DIGITAL NUSANTARA',
+                        style: t.textTheme.labelLarge?.copyWith(
+                          color: cs.onSurface.withOpacity(.85),
+                          letterSpacing: 1.1,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 20),
 
           // Deskripsi
-          Text(
-            'Mau dapat info dan materi terbaru secara lebih cepat? 🪙\nJoin komunitas resmi sekarang!',
-            textAlign: TextAlign.center,
-            style: t.textTheme.titleMedium?.copyWith(
-              color: cs.onSurface,
-              fontWeight: FontWeight.w700,
-              height: 1.45,
+          stagger(
+            2,
+            Text(
+              'Mau dapat info dan materi terbaru secara lebih cepat? 🪙\nJoin komunitas resmi sekarang!',
+              textAlign: TextAlign.center,
+              style: t.textTheme.titleMedium?.copyWith(
+                color: cs.onSurface,
+                fontWeight: FontWeight.w700,
+                height: 1.45,
+              ),
             ),
           ),
 
@@ -225,47 +259,105 @@ class _CommunityPageState extends State<CommunityPage> {
             ),
             const SizedBox(height: 8),
           ],
-          // CTA
-          if (isMember)
-            _MembershipCard(memberUntil: me?.memberUntil)
-          else
-            GradientButton(
-              label: p.loading ? "Memuat..." : "Join Sekarang!",
-              gradient: _ctaGradient,
-              height: 54,
-              radius: 28,
-              shadow: true,
-              textStyle: t.textTheme.titleSmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
+          // CTA: tombol Join berganti halus jadi kartu member (mis. setelah
+          // bayar lalu kembali ke sini).
+          stagger(
+            3,
+            AnimatedSwitcher(
+              duration: reduce
+                  ? Duration.zero
+                  : const Duration(milliseconds: 380),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, anim) => FadeTransition(
+                opacity: anim,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: .94, end: 1).animate(anim),
+                  child: child,
+                ),
               ),
-              onPressed: () async {
-                final paid = await Navigator.push<bool>(
-                  context,
-                  MaterialPageRoute(
-                    // builder: (_) => const PaymentLauncherPage(),
-                    builder: (_) => const PremiumAgreementPage(),
-                  ),
-                );
-                if (!mounted) return;
-                // Selalu cek ulang status member: user bisa saja sudah bayar
-                // lalu keluar lewat tombol back sebelum status berhasil muncul.
-                await context.read<AuthProvider>().refreshMe();
-                if (paid != true) return;
-              },
+              child: isMember
+                  ? _MembershipCard(
+                      key: const ValueKey('member'),
+                      memberUntil: me?.memberUntil,
+                      celebrate: _celebrate,
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('join'),
+                      child: GradientButton(
+                        label: p.loading ? "Memuat..." : "Join Sekarang!",
+                        gradient: _ctaGradient,
+                        height: 54,
+                        radius: 28,
+                        shadow: true,
+                        textStyle: t.textTheme.titleSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                        onPressed: () async {
+                          final paid = await Navigator.push<bool>(
+                            context,
+                            MaterialPageRoute(
+                              // builder: (_) => const PaymentLauncherPage(),
+                              builder: (_) => const PremiumAgreementPage(),
+                            ),
+                          );
+                          if (!mounted) return;
+                          // Selalu cek ulang status member: user bisa saja sudah bayar
+                          // lalu keluar lewat tombol back sebelum status berhasil muncul.
+                          await context.read<AuthProvider>().refreshMe();
+                          if (paid != true) return;
+                        },
+                      ),
+                    ),
             ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _MembershipCard extends StatelessWidget {
+class _MembershipCard extends StatefulWidget {
   final dynamic memberUntil;
-  const _MembershipCard({this.memberUntil});
+
+  /// true kalau user baru saja jadi member: ikon centang "pop" dan getar halus.
+  final bool celebrate;
+  const _MembershipCard({super.key, this.memberUntil, this.celebrate = false});
+
+  @override
+  State<_MembershipCard> createState() => _MembershipCardState();
+}
+
+class _MembershipCardState extends State<_MembershipCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 750),
+    value: 1,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.celebrate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+        HapticFeedback.lightImpact();
+        _pop.forward(from: 0);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final memberUntil = widget.memberUntil;
     final t = Theme.of(context);
     final cs = t.colorScheme;
 
@@ -285,7 +377,13 @@ class _MembershipCard extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.verified_rounded, color: cs.primary),
+            ScaleTransition(
+              scale: CurvedAnimation(
+                parent: _pop,
+                curve: const Interval(.25, 1, curve: Curves.elasticOut),
+              ),
+              child: Icon(Icons.verified_rounded, color: cs.primary),
+            ),
             const SizedBox(width: 10),
             Column(
               mainAxisAlignment: MainAxisAlignment.center,
