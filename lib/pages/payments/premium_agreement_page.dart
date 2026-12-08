@@ -1,3 +1,5 @@
+import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/stagger_in.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/pages/payments/payment_launcher_page.dart';
 
@@ -26,9 +28,7 @@ class _PremiumAgreementPageState extends State<PremiumAgreementPage> {
 
     final result = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => const PaymentLauncherPage(),
-      ),
+      MaterialPageRoute(builder: (_) => const PaymentLauncherPage()),
     );
 
     if (!mounted) return;
@@ -42,6 +42,16 @@ class _PremiumAgreementPageState extends State<PremiumAgreementPage> {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final forJournal = widget.forJournal;
+
+    // Muncul berurutan saat halaman dibuka.
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 40),
+      duration: const Duration(milliseconds: 300),
+      offset: 10,
+      child: child,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -57,74 +67,90 @@ class _PremiumAgreementPageState extends State<PremiumAgreementPage> {
               Expanded(
                 child: ListView(
                   children: [
-                    Icon(
-                      Icons.workspace_premium_rounded,
-                      size: 72,
-                      color: cs.primary,
+                    enter(
+                      Icon(
+                        Icons.workspace_premium_rounded,
+                        size: 72,
+                        color: cs.primary,
+                      ),
                     ),
                     const SizedBox(height: 20),
-                    Text(
-                      forJournal ? 'Journal Premium' : 'Premium Community',
-                      textAlign: TextAlign.center,
-                      style: t.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
+                    enter(
+                      Text(
+                        forJournal ? 'Journal Premium' : 'Premium Community',
+                        textAlign: TextAlign.center,
+                        style: t.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Text(
-                      'Sebelum melanjutkan pembayaran, mohon baca informasi berikut:',
-                      textAlign: TextAlign.center,
-                      style: t.bodyMedium?.copyWith(height: 1.5),
+                    enter(
+                      Text(
+                        'Sebelum melanjutkan pembayaran, mohon baca informasi berikut:',
+                        textAlign: TextAlign.center,
+                        style: t.bodyMedium?.copyWith(height: 1.5),
+                      ),
                     ),
                     const SizedBox(height: 24),
 
                     // Beli journal bukan membership -> tidak ada akses komunitas premium
                     if (!forJournal)
-                      _InfoTile(
-                        title: 'Akses membership',
+                      enter(
+                        const _InfoTile(
+                          title: 'Akses membership',
+                          description:
+                              'Setelah pembayaran berhasil dan terverifikasi, akun Anda akan mendapatkan akses ke komunitas premium.',
+                        ),
+                      ),
+                    enter(
+                      const _InfoTile(
+                        title: 'Metode pembayaran',
                         description:
-                            'Setelah pembayaran berhasil dan terverifikasi, akun Anda akan mendapatkan akses ke komunitas premium.',
-                      ),
-                    _InfoTile(
-                      title: 'Metode pembayaran',
-                      description:
-                          'Pembayaran saat ini hanya tersedia melalui QRIS.',
-                    ),
-                    _InfoTile(
-                      title: 'Proses verifikasi',
-                      description:
-                          'Status ${forJournal ? 'pembayaran' : 'membership'} dapat membutuhkan beberapa saat untuk diperbarui setelah pembayaran berhasil.',
-                    ),
-                    _InfoTile(
-                      title: 'Persetujuan',
-                      description:
-                          'Dengan melanjutkan, Anda menyetujui ketentuan ${forJournal ? 'pembayaran' : 'membership'} yang berlaku di aplikasi ini.',
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    CheckboxListTile(
-                      value: _agreed,
-                      onChanged: (value) {
-                        setState(() => _agreed = value ?? false);
-                      },
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        'Saya telah membaca dan menyetujui penjelasan di atas',
+                            'Pembayaran saat ini hanya tersedia melalui QRIS.',
                       ),
                     ),
+                    enter(
+                      _InfoTile(
+                        title: 'Proses verifikasi',
+                        description:
+                            'Status ${forJournal ? 'pembayaran' : 'membership'} dapat membutuhkan beberapa saat untuk diperbarui setelah pembayaran berhasil.',
+                      ),
+                    ),
+                    enter(
+                      _InfoTile(
+                        title: 'Persetujuan',
+                        description:
+                            'Dengan melanjutkan, Anda menyetujui ketentuan ${forJournal ? 'pembayaran' : 'membership'} yang berlaku di aplikasi ini.',
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    enter(
+                      CheckboxListTile(
+                        value: _agreed,
+                        onChanged: (value) {
+                          setState(() => _agreed = value ?? false);
+                        },
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text(
+                          'Saya telah membaca dan menyetujui penjelasan di atas',
+                        ),
+                      ),
+                    ),
+                    // Ruang di bawah baris centang supaya tidak menempel
+                    // / tertutup tombol saat digulir sampai bawah.
+                    const SizedBox(height: 16),
                   ],
                 ),
               ),
 
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _agreed ? _goToPayment : null,
-                  child: const Text('Lanjut ke Pembayaran'),
-                ),
+              const SizedBox(height: 8),
+              AppButton(
+                label: 'Lanjut ke Pembayaran',
+                onPressed: _agreed ? _goToPayment : null,
               ),
             ],
           ),
@@ -138,10 +164,7 @@ class _InfoTile extends StatelessWidget {
   final String title;
   final String description;
 
-  const _InfoTile({
-    required this.title,
-    required this.description,
-  });
+  const _InfoTile({required this.title, required this.description});
 
   @override
   Widget build(BuildContext context) {
@@ -152,24 +175,19 @@ class _InfoTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withOpacity(.35),
+        color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outline.withOpacity(.15)),
+        border: Border.all(color: cs.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: t.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+            style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          Text(
-            description,
-            style: t.bodyMedium?.copyWith(height: 1.45),
-          ),
+          Text(description, style: t.bodyMedium?.copyWith(height: 1.45)),
         ],
       ),
     );

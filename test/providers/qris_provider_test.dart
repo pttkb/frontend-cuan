@@ -8,6 +8,7 @@ import 'package:fake_async/fake_async.dart';
 
 class _FakeCheckout implements CheckoutService {
   int n = 0;
+  String? lastJournalId;
   @override
   Future<CheckoutResponse> checkout({
     String? packageCode,
@@ -16,6 +17,7 @@ class _FakeCheckout implements CheckoutService {
     bool reuseIfPending = true,
   }) async {
     n++;
+    lastJournalId = journalId;
     return CheckoutResponse(
       ok: true,
       reusedInvoice: false,
@@ -35,6 +37,7 @@ class _FakeQris implements QrisService {
   final Duration latency;
   final int paidAfterCalls;
   int calls = 0;
+  bool fail = false;
   int running = 0;
   int maxRunning = 0;
 
@@ -45,6 +48,7 @@ class _FakeQris implements QrisService {
     if (running > maxRunning) maxRunning = running;
     await Future<void>.delayed(latency);
     running--;
+    if (fail) throw Exception('offline');
     final paid = calls >= paidAfterCalls;
     return QrisQueryResponse(
       ok: true,
@@ -75,7 +79,10 @@ void main() {
 
   test('sudah dibayar: status paid dan polling berhenti', () {
     fakeAsync((async) {
-      final qris = _FakeQris(const Duration(milliseconds: 100), paidAfterCalls: 2);
+      final qris = _FakeQris(
+        const Duration(milliseconds: 100),
+        paidAfterCalls: 2,
+      );
       final p = QrisProvider(_FakeCheckout(), qris);
 
       p.startCheckout(packageCode: 'WEEK');
@@ -88,22 +95,197 @@ void main() {
     });
   });
 
-  test('hasil query checkout lama diabaikan kalau checkout baru sudah dimulai', () {
+  test(
+    'hasil query checkout lama diabaikan kalau checkout baru sudah dimulai',
+    () {
+      fakeAsync((async) {
+        final qris = _FakeQris(const Duration(seconds: 8), paidAfterCalls: 1);
+        final p = QrisProvider(_FakeCheckout(), qris);
+
+        p.startCheckout(packageCode: 'WEEK'); // ref1
+        async.flushMicrotasks();
+        async.elapse(
+          const Duration(seconds: 6),
+        ); // query ref1 sedang jalan (selesai di 13s)
+        p.startCheckout(packageCode: 'WEEK'); // ref2 menggantikan
+        async.flushMicrotasks();
+        async.elapse(
+          const Duration(seconds: 5),
+        ); // 11s: query ref1 belum selesai
+
+        async.elapse(
+          const Duration(seconds: 3),
+        ); // 14s: query ref1 selesai dengan "paid"
+        expect(p.current?.partnerRefNo, 'ref2');
+        expect(
+          p.paid,
+          isFalse,
+          reason: 'paid milik checkout lama tidak boleh menandai checkout baru',
+        );
+        p.dispose();
+      });
+    },
+  );
+
+  group('status untuk user', () {
+    QrisQueryResponse r({
+      String status = 'pending',
+      String? latest,
+      bool paid = false,
+      String? message,
+    }) => QrisQueryResponse(
+      ok: true,
+      partnerRefNo: 'ref',
+      latestStatus: latest,
+      isPaid: paid,
+      status: status,
+      message: message,
+    );
+
+    test('pesan teknis gateway tidak pernah tampil', () {
+      final e = r(message: 'Gagal menghubungi gateway: ReadTimeout(...)');
+      expect(e.isUnknown, isTrue);
+      expect(e.statusText, 'Status belum bisa dicek, kami coba lagi otomatis');
+      expect(r(message: 'Koneksi ke gateway timeout').isUnknown, isTrue);
+    });
+
+    test('dipetakan dari field status', () {
+      expect(
+        r(latest: '03', message: 'Menunggu pembayaran').statusText,
+        'Menunggu pembayaran',
+      );
+      expect(
+        r(latest: '00', paid: true, status: 'paid').statusText,
+        'Pembayaran berhasil',
+      );
+      expect(
+        r(
+          status: 'expired',
+          message: 'Invoice kedaluwarsa, silakan checkout ulang',
+        ).statusText,
+        'QR kedaluwarsa',
+      );
+    });
+  });
+
+  group('Saya sudah bayar', () {
+    test('menunggu: hasil pending, tombol sempat loading', () {
+      fakeAsync((async) {
+        final qris = _FakeQris(const Duration(milliseconds: 300));
+        final p = QrisProvider(_FakeCheckout(), qris);
+        p.startCheckout(packageCode: 'WEEK');
+        async.flushMicrotasks();
+
+        QrisCheckResult? res;
+        p.refreshOnce().then((v) => res = v);
+        async.flushMicrotasks();
+        expect(p.checking, isTrue);
+        async.elapse(const Duration(milliseconds: 400));
+        expect(res, QrisCheckResult.pending);
+        expect(p.checking, isFalse);
+        p.dispose();
+      });
+    });
+
+    test(
+      'ikut pengecekan otomatis yang sedang jalan, tidak menambah query',
+      () {
+        fakeAsync((async) {
+          final qris = _FakeQris(const Duration(seconds: 3), paidAfterCalls: 1);
+          final p = QrisProvider(_FakeCheckout(), qris);
+          p.startCheckout(packageCode: 'WEEK');
+          async.flushMicrotasks();
+          async.elapse(const Duration(seconds: 6)); // polling mulai di 5s
+
+          QrisCheckResult? res;
+          p.refreshOnce().then((v) => res = v);
+          async.elapse(const Duration(seconds: 3));
+          expect(res, QrisCheckResult.paid);
+          expect(qris.calls, 1);
+          p.dispose();
+        });
+      },
+    );
+
+    test('koneksi gagal: hasil failed, status tidak berubah', () {
+      fakeAsync((async) {
+        final qris = _FakeQris(const Duration(milliseconds: 100))..fail = true;
+        final p = QrisProvider(_FakeCheckout(), qris);
+        p.startCheckout(packageCode: 'WEEK');
+        async.flushMicrotasks();
+
+        QrisCheckResult? res;
+        p.refreshOnce().then((v) => res = v);
+        async.elapse(const Duration(milliseconds: 200));
+        expect(res, QrisCheckResult.failed);
+        expect(p.status, QrisStatus.pending);
+        p.dispose();
+      });
+    });
+  });
+
+  test(
+    'hitung mundur habis dan belum dibayar: kedaluwarsa, polling berhenti',
+    () {
+      fakeAsync((async) {
+        final qris = _FakeQris(const Duration(milliseconds: 100));
+        final p = QrisProvider(_FakeCheckout(), qris);
+        p.startCheckout(packageCode: 'WEEK');
+        async.flushMicrotasks();
+
+        p.expireIfUnpaid();
+        async.elapse(const Duration(milliseconds: 200));
+        expect(p.expired, isTrue);
+        final calls = qris.calls;
+        async.elapse(const Duration(seconds: 30));
+        expect(
+          qris.calls,
+          calls,
+          reason: 'tidak ada polling setelah kedaluwarsa',
+        );
+        p.dispose();
+      });
+    },
+  );
+
+  test('hitung mundur habis tapi ternyata baru dibayar: berhasil', () {
     fakeAsync((async) {
-      final qris = _FakeQris(const Duration(seconds: 8), paidAfterCalls: 1);
+      final qris = _FakeQris(
+        const Duration(milliseconds: 100),
+        paidAfterCalls: 1,
+      );
       final p = QrisProvider(_FakeCheckout(), qris);
-
-      p.startCheckout(packageCode: 'WEEK'); // ref1
+      p.startCheckout(packageCode: 'WEEK');
       async.flushMicrotasks();
-      async.elapse(const Duration(seconds: 6)); // query ref1 sedang jalan (selesai di 13s)
-      p.startCheckout(packageCode: 'WEEK'); // ref2 menggantikan
-      async.flushMicrotasks();
-      async.elapse(const Duration(seconds: 5)); // 11s: query ref1 belum selesai
 
-      async.elapse(const Duration(seconds: 3)); // 14s: query ref1 selesai dengan "paid"
-      expect(p.current?.partnerRefNo, 'ref2');
-      expect(p.paid, isFalse, reason: 'paid milik checkout lama tidak boleh menandai checkout baru');
+      p.expireIfUnpaid();
+      async.elapse(const Duration(milliseconds: 200));
+      expect(p.paid, isTrue);
+      expect(p.expired, isFalse);
       p.dispose();
     });
   });
+
+  test(
+    'Buat QR baru: checkout ulang barang yang sama, status kembali menunggu',
+    () {
+      fakeAsync((async) {
+        final checkout = _FakeCheckout();
+        final qris = _FakeQris(const Duration(milliseconds: 100));
+        final p = QrisProvider(checkout, qris);
+        p.startCheckout(journalId: 'j1');
+        async.flushMicrotasks();
+        p.expireIfUnpaid();
+        async.elapse(const Duration(milliseconds: 200));
+        expect(p.expired, isTrue);
+
+        p.renew();
+        async.flushMicrotasks();
+        expect(checkout.lastJournalId, 'j1');
+        expect(p.current?.invoiceNumber, 'INV-2');
+        expect(p.status, QrisStatus.pending);
+        p.dispose();
+      });
+    },
+  );
 }

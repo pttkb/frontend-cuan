@@ -1,3 +1,4 @@
+/// Hasil cek status QRIS (`POST /qris/query`).
 class QrisQueryResponse {
   final bool ok;
   final String partnerRefNo;
@@ -17,11 +18,23 @@ class QrisQueryResponse {
 
   bool get isExpired => status == 'expired';
 
+  /// Gateway tidak bisa dihubungi (timeout / galat): status sebenarnya belum
+  /// diketahui. Backend tetap mengirim `status: pending`, tanpa `latest_status`,
+  /// dengan pesan teknis (bisa berisi exception) yang tidak boleh tampil ke user.
+  bool get isUnknown =>
+      !isPaid &&
+      !isExpired &&
+      latestStatus == null &&
+      message != null &&
+      message != 'Menunggu pembayaran';
+
+  /// Teks status untuk user. Selalu dari daftar tetap, tidak pernah meneruskan
+  /// `message` backend apa adanya (dulu "Gagal menghubungi gateway: …").
   String get statusText {
     if (isPaid) return 'Pembayaran berhasil';
-    if (message != null && message!.isNotEmpty) return message!;
-    if (latestStatus == null || latestStatus!.isEmpty) return 'Menunggu pembayaran...';
-    return 'Status: $latestStatus';
+    if (isExpired) return 'QR kedaluwarsa';
+    if (isUnknown) return 'Status belum bisa dicek, kami coba lagi otomatis';
+    return 'Menunggu pembayaran';
   }
 
   factory QrisQueryResponse.fromJson(Map<String, dynamic> j) {

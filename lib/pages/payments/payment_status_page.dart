@@ -1,17 +1,26 @@
+import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/stagger_in.dart';
+import 'package:cuan_app/components/success_check.dart';
+import 'package:cuan_app/config/app_routes.dart';
+import 'package:cuan_app/styles/market_colors.dart';
+import 'package:cuan_app/utils/currency.dart';
+import 'package:cuan_app/utils/wib_time.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 enum PaymentState { success, pending, failed }
 
 class PaymentReceipt {
   const PaymentReceipt({
     required this.amount,
-    required this.methodLabel, // e.g. BCA / BCA VA / OVO
+    required this.methodLabel, // e.g. QRIS
     required this.status, // success / pending / failed
-    required this.transTime, // DateTime transaksi
+    required this.transTime, // waktu transaksi (ditampilkan dalam WIB)
     required this.planTitle, // nama yang dibeli: paket membership / judul journal
-    this.itemLabel = 'Langganan yang dibeli', // label baris planTitle di struk
+    this.itemLabel = 'Membership', // label baris planTitle di struk
     this.accountNumber, // tampil hanya untuk Bank/VA
-    this.orderId, // optional: untuk referensi
+    this.invoiceNumber, // "INV-…", sama dengan nomor di email invoice
+    this.orderId, // cadangan kalau invoiceNumber kosong
   });
 
   final int amount;
@@ -21,16 +30,19 @@ class PaymentReceipt {
   final String planTitle;
   final String itemLabel;
   final String? accountNumber;
+  final String? invoiceNumber;
   final String? orderId;
 }
 
-class PaymentStatusPage extends StatelessWidget {
+/// Struk pembayaran. Saat berhasil: centang tergambar, getar halus, lalu
+/// judul dan struk muncul berurutan.
+class PaymentStatusPage extends StatefulWidget {
   const PaymentStatusPage({
     super.key,
     required this.receipt,
-    this.onDone, // tekan “Selesai”
-    this.titleOverride, // NEW
-    this.subtitleOverride, // NEW
+    this.onDone, // tekan "Selesai"
+    this.titleOverride,
+    this.subtitleOverride,
     this.primaryButtonLabel,
   });
 
@@ -41,49 +53,16 @@ class PaymentStatusPage extends StatelessWidget {
   final String? subtitleOverride;
   final String? primaryButtonLabel;
 
-  String _rupiah(int n) {
-    final s = n.toString();
-    final buf = StringBuffer();
-    for (int i = 0; i < s.length; i++) {
-      final idxFromEnd = s.length - i;
-      buf.write(s[i]);
-      if (idxFromEnd > 1 && idxFromEnd % 3 == 1) buf.write('.');
-    }
-    return 'Rp ${buf.toString()}';
-  }
+  @override
+  State<PaymentStatusPage> createState() => _PaymentStatusPageState();
+}
 
-  static const _bulan = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
-
-  // "Okt 16, 2026, 10:30:45" (dulu bulannya angka: "10 16, 2026, 10:30:45")
-  String _fmtDateTime(DateTime dt) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    final mon = _bulan[dt.month - 1], d = two(dt.day), y = dt.year;
-    final hh = two(dt.hour), mm = two(dt.minute), ss = two(dt.second);
-    return '$mon $d, $y, $hh:$mm:$ss';
-  }
-
-  (String, IconData, Color) _visual(BuildContext ctx) {
-    final cs = Theme.of(ctx).colorScheme;
-    switch (receipt.status) {
-      case PaymentState.success:
-        return ('Payment Success!', Icons.check_circle_rounded, Colors.green);
-      case PaymentState.pending:
-        return ('Menunggu Pembayaran', Icons.schedule_rounded, Colors.amber);
-      case PaymentState.failed:
-        return ('Pembayaran Gagal', Icons.cancel_rounded, cs.error);
+class _PaymentStatusPageState extends State<PaymentStatusPage> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.receipt.status == PaymentState.success) {
+      HapticFeedback.mediumImpact();
     }
   }
 
@@ -91,20 +70,41 @@ class PaymentStatusPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    final market = MarketColors.of(context);
+    final receipt = widget.receipt;
+    final status = receipt.status;
+    final isSuccess = status == PaymentState.success;
 
-    final (titleDefault, icon, base) = _visual(context);
-    final isSuccess = receipt.status == PaymentState.success;
+    final (titleDefault, subtitleDefault) = switch (status) {
+      PaymentState.success => (
+        'Pembayaran Berhasil',
+        'Akses premium kamu sudah aktif.',
+      ),
+      PaymentState.pending => (
+        'Menunggu Pembayaran',
+        'Selesaikan pembayaran sebelum batas waktu.',
+      ),
+      PaymentState.failed => (
+        'Pembayaran Gagal',
+        'Pembayaran gagal atau kedaluwarsa. Silakan ulangi pembayaran.',
+      ),
+    };
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final color = switch (status) {
+      PaymentState.success => market.up,
+      PaymentState.pending =>
+        dark ? const Color(0xFFFFB74D) : const Color(0xFF8A5300),
+      PaymentState.failed => cs.error,
+    };
 
-    final title = titleOverride ?? titleDefault;
-    final subtitle =
-        subtitleOverride ??
-        (isSuccess
-            ? 'Pembayaran berhasil! Akses premium telah aktif.'
-            : (receipt.status == PaymentState.pending
-                  ? 'Selesaikan pembayaran sebelum batas waktu.'
-                  : 'Pembayaran gagal atau kadaluarsa. Silakan ulangi proses pembayaran.'));
-    final ctaLabel =
-        primaryButtonLabel ?? (isSuccess ? 'Selesai' : 'Coba Lagi');
+    // Teks dan struk menyusul centang (yang tergambar ±900 ms).
+    Widget enter(int i, Widget child) => StaggerIn(
+      index: i,
+      step: const Duration(milliseconds: 70),
+      duration: const Duration(milliseconds: 360),
+      offset: 12,
+      child: child,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -117,63 +117,70 @@ class PaymentStatusPage extends StatelessWidget {
           16,
           16,
           16,
-          16 + MediaQuery.of(context).padding.bottom,
+          16 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          // icon besar + heading
-          Container(
-            height: 124,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  base.withOpacity(.18),
-                  base.withOpacity(.05),
-                  Colors.transparent,
-                ],
-                stops: const [0.45, 0.75, 1.0],
-              ),
-            ),
-            child: Icon(icon, size: 84, color: base),
+          Center(
+            child: isSuccess
+                ? SuccessCheck(
+                    color: color,
+                    // Di mode gelap hijau terang: centang gelap supaya kontras.
+                    checkColor: dark ? const Color(0xFF0B1F20) : Colors.white,
+                  )
+                : enter(
+                    0,
+                    SizedBox(
+                      width: 144,
+                      height: 144,
+                      child: Icon(
+                        status == PaymentState.pending
+                            ? Icons.schedule_rounded
+                            : Icons.cancel_rounded,
+                        size: 96,
+                        color: color,
+                      ),
+                    ),
+                  ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+          enter(
+            3,
+            Text(
+              widget.titleOverride ?? titleDefault,
+              textAlign: TextAlign.center,
+              style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
           ),
           const SizedBox(height: 6),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: t.bodyMedium?.copyWith(color: cs.onSurface.withOpacity(.85)),
-          ),
-          const SizedBox(height: 16),
-
-          // kartu ringkasan
-          _ReceiptCard(
-            amountText: _rupiah(receipt.amount),
-            status: receipt.status,
-            plan: receipt.planTitle,
-            planLabel: receipt.itemLabel,
-            method: receipt.methodLabel,
-            accountNumber: receipt.accountNumber,
-            timeText: _fmtDateTime(receipt.transTime),
-            orderId: receipt.orderId,
+          enter(
+            4,
+            Text(
+              widget.subtitleOverride ?? subtitleDefault,
+              textAlign: TextAlign.center,
+              style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
           ),
           const SizedBox(height: 20),
-
-          SizedBox(
-            height: 52,
-            child: FilledButton(
-              onPressed: onDone ?? () => Navigator.pop(context, true),
-              style: FilledButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+          enter(5, _ReceiptCard(receipt: receipt, statusColor: color)),
+          const SizedBox(height: 20),
+          enter(
+            6,
+            AppButton(
+              label:
+                  widget.primaryButtonLabel ??
+                  (isSuccess ? 'Selesai' : 'Coba Lagi'),
+              onPressed:
+                  widget.onDone ?? () => Navigator.pop(context, isSuccess),
+            ),
+          ),
+          const SizedBox(height: 8),
+          enter(
+            7,
+            Center(
+              child: TextButton.icon(
+                onPressed: () => Navigator.pushNamed(context, AppRoutes.help),
+                icon: const Icon(Icons.help_outline_rounded, size: 18),
+                label: const Text('Butuh bantuan?'),
               ),
-              child: Text(ctaLabel),
             ),
           ),
         ],
@@ -185,51 +192,27 @@ class PaymentStatusPage extends StatelessWidget {
 /* ====================== UI bits ====================== */
 
 class _ReceiptCard extends StatelessWidget {
-  const _ReceiptCard({
-    required this.amountText,
-    required this.status,
-    required this.plan,
-    required this.planLabel,
-    required this.method,
-    required this.timeText,
-    this.accountNumber,
-    this.orderId,
-  });
+  const _ReceiptCard({required this.receipt, required this.statusColor});
 
-  final String amountText;
-  final PaymentState status;
-  final String plan;
-  final String planLabel;
-  final String method;
-  final String timeText;
-  final String? accountNumber;
-  final String? orderId;
+  final PaymentReceipt receipt;
+  final Color statusColor;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-
-    Color statusColor() {
-      switch (status) {
-        case PaymentState.success:
-          return Colors.green;
-        case PaymentState.pending:
-          return Colors.amber;
-        case PaymentState.failed:
-          return cs.error;
-      }
-    }
+    final number = (receipt.invoiceNumber?.isNotEmpty == true)
+        ? receipt.invoiceNumber
+        : receipt.orderId;
 
     Widget row(String label, Widget value) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        // Dulu label Expanded & value gak dibatasi: nilai panjang (Order ID/UUID, judul journal)
-        // makan semua lebar sampai label pecah per huruf ("Ord/er/ID"). Sekarang label pakai lebar
-        // alaminya (maks 45% baris), value ambil sisanya & turun baris kalau kepanjangan.
+        // Label memakai lebar alaminya (maks 45% baris), nilai mengambil
+        // sisanya dan turun baris kalau kepanjangan.
         child: LayoutBuilder(
           builder: (context, constraints) => Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               ConstrainedBox(
                 constraints: BoxConstraints(
@@ -238,14 +221,14 @@ class _ReceiptCard extends StatelessWidget {
                 child: Text(
                   label,
                   style: t.bodyMedium?.copyWith(
-                    color: cs.onSurface.withOpacity(.75),
+                    color: cs.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Align(alignment: Alignment.topRight, child: value),
+                child: Align(alignment: Alignment.centerRight, child: value),
               ),
             ],
           ),
@@ -257,49 +240,82 @@ class _ReceiptCard extends StatelessWidget {
       s,
       textAlign: TextAlign.right,
       style: t.bodyMedium?.copyWith(
-        fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+        fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
       ),
     );
 
+    final statusLabel = switch (receipt.status) {
+      PaymentState.success => 'Berhasil',
+      PaymentState.pending => 'Menunggu',
+      PaymentState.failed => 'Gagal',
+    };
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
       decoration: BoxDecoration(
-        color: cs.surfaceVariant.withOpacity(.10),
+        color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outline.withOpacity(.20)),
+        border: Border.all(color: cs.outlineVariant),
       ),
       child: Column(
         children: [
-          row('Harga', valueText(amountText)),
-          row(
-            'Payment Status',
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: statusColor().withOpacity(.18),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: statusColor().withOpacity(.45)),
-              ),
-              child: Text(
-                status == PaymentState.success
-                    ? 'Success'
-                    : status == PaymentState.pending
-                    ? 'Pending'
-                    : 'Failed',
-                style: t.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: cs.onSurface,
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Column(
+              children: [
+                row('Total', valueText(formatRupiah(receipt.amount))),
+                row(
+                  'Status',
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: .14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: t.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                row(receipt.itemLabel, valueText(receipt.planTitle)),
+                row('Metode', valueText(receipt.methodLabel)),
+                if (receipt.accountNumber != null)
+                  row('No. Rekening', valueText(receipt.accountNumber!)),
+                row(
+                  'Waktu',
+                  valueText(formatWibDateTime(receipt.transTime), bold: false),
+                ),
+              ],
             ),
           ),
-          if (accountNumber != null) row('No Rek', valueText(accountNumber!)),
-          row('Metode Pembayaran', valueText(method)),
-          row('Waktu Transaksi', valueText(timeText, bold: false)),
-          row(planLabel, valueText(plan)),
-          if (orderId != null)
-            row('Order ID', valueText(orderId!, bold: false)),
-          const SizedBox(height: 8),
+          if (number != null && number.isNotEmpty)
+            row(
+              'No. Invoice',
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: valueText(number, bold: false)),
+                  IconButton(
+                    tooltip: 'Salin nomor invoice',
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: number));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Nomor invoice disalin')),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

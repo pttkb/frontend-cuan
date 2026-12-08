@@ -18,7 +18,8 @@ import 'package:cuan_app/data/model/payment_method.dart';
 
 // provider & models
 import 'package:cuan_app/providers/journals_provider.dart';
-import 'package:cuan_app/data/services/journals_service.dart' show JournalPaywalled;
+import 'package:cuan_app/data/services/journals_service.dart'
+    show JournalPaywalled;
 
 class ResearchContentPage extends StatefulWidget {
   const ResearchContentPage({
@@ -52,7 +53,8 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
   String? _content; // isi markdown
   bool?
   _locked; // null = belum diketahui; true=premium terkunci, false=akses penuh
-  int? _priceIdr; // harga unlock dari API (402); null = cuma bisa lewat membership
+  int?
+  _priceIdr; // harga unlock dari API (402); null = cuma bisa lewat membership
 
   // dummy plans
   late final List<_Plan> _plans = [
@@ -71,7 +73,8 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
   @override
   void initState() {
     super.initState();
-    _priceIdr = widget.item.priceIdr; // hint dari list, ditimpa hasil 402 detail
+    _priceIdr =
+        widget.item.priceIdr; // hint dari list, ditimpa hasil 402 detail
     // kalau caller sudah kirim content siap pakai, gunakan itu
     if (widget.content != null && widget.content!.trim().isNotEmpty) {
       _content = widget.content;
@@ -181,28 +184,17 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
       return;
     }
 
-    final amount = (double.tryParse(cur.amount) ?? 0).round();
-    // countdown ikut batas bayar invoice dari backend
-    final left = cur.expiresAt?.difference(DateTime.now());
+    // Batas bayar, invoice, dan QR dibaca halaman QRIS dari QrisProvider.
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => left == null
-            ? PaymentDetailPage(
-                method: _qrisMethod,
-                invoiceId: cur.invoiceId,
-                amount: amount,
-                planTitle: widget.item.title,
-                isJournal: true,
-              )
-            : PaymentDetailPage(
-                method: _qrisMethod,
-                invoiceId: cur.invoiceId,
-                amount: amount,
-                planTitle: widget.item.title,
-                isJournal: true,
-                timeLimit: left.isNegative ? Duration.zero : left,
-              ),
+        builder: (_) => PaymentDetailPage(
+          method: _qrisMethod,
+          invoiceId: cur.invoiceId,
+          amount: (double.tryParse(cur.amount) ?? 0).round(),
+          planTitle: widget.item.title,
+          isJournal: true,
+        ),
       ),
     );
 
