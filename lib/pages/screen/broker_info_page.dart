@@ -1,3 +1,4 @@
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/utils/number_format.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
@@ -516,7 +517,12 @@ class _StockHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final isUp = (change ?? 0) >= 0;
+    final market = MarketColors.of(context);
+    final arrow = (change ?? 0) > 0
+        ? '▲ '
+        : (change ?? 0) < 0
+        ? '▼ '
+        : ''; // 0: tanpa panah, warna netral
 
     Widget _avatarChild() {
       if (logoUrl.isEmpty) {
@@ -602,9 +608,9 @@ class _StockHeader extends StatelessWidget {
                 style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
               Text(
-                '${isUp ? '▲' : '▼'} ${NumberFormat('#,###').format(change ?? 0)} (${pct?.toStringAsFixed(2)}%)',
+                '$arrow${NumberFormat('#,###').format((change ?? 0).abs())} (${pct?.toStringAsFixed(2)}%)',
                 style: t.labelMedium?.copyWith(
-                  color: isUp ? Colors.greenAccent : Colors.redAccent,
+                  color: market.forChange(change),
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -615,10 +621,6 @@ class _StockHeader extends StatelessWidget {
     );
   }
 }
-
-const _localColor = Color(0xFFFFC107);
-const _foreignColor = Color(0xFFD32F2F);
-const _bumnColor = Color(0xFF00BCD4);
 
 class _BrokerSummaryTable extends StatelessWidget {
   final List<BrokerSummaryRow> rows;
@@ -646,31 +648,31 @@ class _BrokerSummaryTable extends StatelessWidget {
         )
       : row;
 
-  Color _buyerColor(String code, ColorScheme cs) {
+  Color _buyerColor(String code, MarketColors m) {
     final cat = brokerCategory[code.toUpperCase()];
     switch (cat) {
       case 'local':
-        return _localColor;
+        return m.local;
       case 'foreign':
-        return _foreignColor;
+        return m.foreign;
       case 'bumn':
-        return _bumnColor;
+        return m.bumn;
       default:
-        return Colors.greenAccent;
+        return m.up;
     }
   }
 
-  Color _sellerColor(String code, ColorScheme cs) {
+  Color _sellerColor(String code, MarketColors m) {
     final cat = brokerCategory[code.toUpperCase()];
     switch (cat) {
       case 'local':
-        return _localColor;
+        return m.local;
       case 'foreign':
-        return _foreignColor;
+        return m.foreign;
       case 'bumn':
-        return _bumnColor;
+        return m.bumn;
       default:
-        return Colors.redAccent;
+        return m.down;
     }
   }
 
@@ -685,11 +687,11 @@ class _BrokerSummaryTable extends StatelessWidget {
 
     final headStyle = t.labelLarge?.copyWith(fontWeight: FontWeight.w700);
     final buyerNumStyle = t.bodyMedium?.copyWith(
-      color: Colors.greenAccent,
+      color: MarketColors.of(context).up,
       fontWeight: FontWeight.w700,
     );
     final sellerStyle = t.bodyMedium?.copyWith(
-      color: Colors.redAccent,
+      color: MarketColors.of(context).down,
       fontWeight: FontWeight.w700,
     );
 
@@ -797,7 +799,10 @@ class _BrokerSummaryTable extends StatelessWidget {
                                 child: Text(
                                   rows[i].buyerCode,
                                   style: t.bodyMedium?.copyWith(
-                                    color: _buyerColor(rows[i].buyerCode, cs),
+                                    color: _buyerColor(
+                                      rows[i].buyerCode,
+                                      MarketColors.of(context),
+                                    ),
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -839,7 +844,7 @@ class _BrokerSummaryTable extends StatelessWidget {
                                     style: t.bodyMedium?.copyWith(
                                       color: _sellerColor(
                                         rows[i].sellerCode,
-                                        cs,
+                                        MarketColors.of(context),
                                       ),
                                       fontWeight: FontWeight.w700,
                                     ),

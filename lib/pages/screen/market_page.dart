@@ -1,3 +1,5 @@
+import 'package:cuan_app/components/price_change.dart';
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/providers/market_provider.dart';
@@ -324,10 +326,7 @@ class _MarketPageState extends State<MarketPage> {
                               i -= 1;
                             }
                             final s = current()[i];
-                            final up = (s.changePoint ?? 0) >= 0;
-                            final color = up
-                                ? const Color(0xFF21C07A)
-                                : Colors.red.shade600;
+                            final market = MarketColors.of(context);
 
                             final rowIndex = i;
                             return StaggerIn(
@@ -411,10 +410,9 @@ class _MarketPageState extends State<MarketPage> {
                                               .titleSmall
                                               ?.copyWith(
                                                 fontWeight: FontWeight.w800,
-                                                color:
-                                                    (s.netForeignIdr ?? 0) >= 0
-                                                    ? const Color(0xFF21C07A)
-                                                    : Colors.red.shade600,
+                                                color: market.forChange(
+                                                  s.netForeignIdr,
+                                                ),
                                               ),
                                         ),
                                       Text(
@@ -440,30 +438,16 @@ class _MarketPageState extends State<MarketPage> {
                                       FittedBox(
                                         fit: BoxFit.scaleDown,
                                         alignment: Alignment.centerRight,
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              up
-                                                  ? Icons.arrow_drop_up
-                                                  : Icons.arrow_drop_down,
-                                              color: color,
-                                              size: 20,
-                                            ),
-                                            Text(
-                                              _fmtDelta(
-                                                s.changePoint,
-                                                s.changePct,
+                                        // Perubahan 0: abu tanpa panah.
+                                        child: PriceChange(
+                                          change: s.changePoint,
+                                          pct: s.changePct,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
                                               ),
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelSmall
-                                                  ?.copyWith(
-                                                    color: color,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                            ),
-                                          ],
                                         ),
                                       ),
                                     ],
@@ -501,15 +485,6 @@ class _MarketPageState extends State<MarketPage> {
   }
 }
 
-String _fmtDelta(double? pt, double? pct) {
-  final p0 = pt == null
-      ? '-'
-      : (pt >= 0 ? '+${pt.toStringAsFixed(0)}' : pt.toStringAsFixed(0));
-  final p1 = pct == null
-      ? '-'
-      : '${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(2)}%';
-  return '$p0  ($p1)';
-}
 /* ===================== Widgets & utils ===================== */
 
 double _calcPriceWidth(BuildContext context) {

@@ -1,3 +1,4 @@
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:flutter/material.dart';
 
 /// Teks harga yang "berdetak" saat nilainya berubah (harga live):
@@ -14,7 +15,7 @@ class LivePriceText extends StatefulWidget {
     required this.text,
     this.id,
     this.style,
-    this.upColor = const Color(0xFF21C07A),
+    this.upColor,
     this.downColor,
   });
 
@@ -22,7 +23,9 @@ class LivePriceText extends StatefulWidget {
   final String text;
   final Object? id;
   final TextStyle? style;
-  final Color upColor;
+
+  /// Kosong: warna naik/turun dari [MarketColors].
+  final Color? upColor;
   final Color? downColor;
 
   static const flashDuration = Duration(milliseconds: 900);
@@ -58,8 +61,10 @@ class _LivePriceTextState extends State<LivePriceText>
     super.dispose();
   }
 
-  Color get _dirColor =>
-      _dir >= 0 ? widget.upColor : (widget.downColor ?? Colors.red.shade600);
+  Color _dirColor(BuildContext context) {
+    final m = MarketColors.of(context);
+    return _dir >= 0 ? (widget.upColor ?? m.up) : (widget.downColor ?? m.down);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +84,7 @@ class _LivePriceTextState extends State<LivePriceText>
         final a = (1 - Curves.easeOut.transform(_flash.value)) * .22;
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: a > 0.005 ? _dirColor.withValues(alpha: a) : null,
+            color: a > 0.005 ? _dirColor(context).withValues(alpha: a) : null,
             borderRadius: BorderRadius.circular(6),
           ),
           child: child,

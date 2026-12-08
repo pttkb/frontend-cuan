@@ -1,3 +1,5 @@
+import 'package:cuan_app/components/price_change.dart';
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_config.dart';
@@ -515,6 +517,10 @@ class _SummaryFromCandles extends StatelessWidget {
     final high = fallbackHigh ?? c?.high;
     final low = fallbackLow ?? c?.low;
     String n(num? v) => v == null ? '-' : v.toStringAsFixed(0);
+    final market = MarketColors.of(context);
+    Color? vsPrev(num? v) => v == null || prevClose == null
+        ? null
+        : market.forChange(v - prevClose!);
 
     Widget row(String k, String v, {Color? color}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
@@ -547,9 +553,11 @@ class _SummaryFromCandles extends StatelessWidget {
         children: [
           row('Open', n(open)),
           Divider(height: 1, color: cs.outline.withOpacity(.12)),
-          row('High', n(high), color: const Color(0xFF21C07A)),
+          // Hijau/merah relatif ke Prev Closing (dulu High selalu hijau
+          // dan Low selalu merah).
+          row('High', n(high), color: vsPrev(high)),
           Divider(height: 1, color: cs.outline.withOpacity(.12)),
-          row('Low', n(low), color: Colors.red),
+          row('Low', n(low), color: vsPrev(low)),
           Divider(height: 1, color: cs.outline.withOpacity(.12)),
           row('Prev Closing', n(prevClose)),
         ],
@@ -578,8 +586,6 @@ class _StockHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final up = change >= 0;
-    const upColor = Color(0xFF21C07A);
 
     final hasLogo = logoUrl != null && logoUrl!.isNotEmpty;
 
@@ -639,28 +645,18 @@ class _StockHeader extends StatelessWidget {
                 id: ticker,
                 value: price.toDouble(),
                 text: '$price',
-                downColor: Colors.red.shade600,
                 style: t.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                   color: cs.onSurface,
                 ),
               ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  up ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                  color: up ? upColor : Colors.red.shade600,
-                ),
-                Text(
-                  '${up ? '+' : ''}$change (${changePct.toStringAsFixed(2)}%)',
-                  style: t.labelSmall?.copyWith(
-                    color: up ? upColor : Colors.red.shade600,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
+            // Perubahan 0: abu tanpa panah (dulu hijau "+0").
+            PriceChange(
+              change: change.toDouble(),
+              pct: changePct,
+              iconSize: 24,
+              style: t.labelSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -694,9 +690,6 @@ class _BrokerTabState extends State<_BrokerTab> {
   Map<String, String> _brokerCat = const {}; // CODE -> category
 
   // brand color (konsisten dgn halaman lain)
-  static const _localColor = Color(0xFFFFC107);
-  static const _foreignColor = Color(0xFFD32F2F);
-  static const _bumnColor = Color(0xFF00BCD4);
 
   // void collapseToInfo() {
   //   if (_mode != 1) setState(() => _mode = 1);
@@ -788,29 +781,29 @@ class _BrokerTabState extends State<_BrokerTab> {
     return '$s - $s';
   }
 
-  Color _buyerColor(String code, ColorScheme cs) {
+  Color _buyerColor(String code, MarketColors m) {
     switch (_brokerCat[code.toUpperCase()]) {
       case 'local':
-        return _localColor;
+        return m.local;
       case 'foreign':
-        return _foreignColor;
+        return m.foreign;
       case 'bumn':
-        return _bumnColor;
+        return m.bumn;
       default:
-        return Colors.greenAccent;
+        return m.up;
     }
   }
 
-  Color _sellerColor(String code, ColorScheme cs) {
+  Color _sellerColor(String code, MarketColors m) {
     switch (_brokerCat[code.toUpperCase()]) {
       case 'local':
-        return _localColor;
+        return m.local;
       case 'foreign':
-        return _foreignColor;
+        return m.foreign;
       case 'bumn':
-        return _bumnColor;
+        return m.bumn;
       default:
-        return Colors.redAccent;
+        return m.down;
     }
   }
 
@@ -1138,11 +1131,11 @@ class _BrokerTabState extends State<_BrokerTab> {
             final r = entry.value;
 
             final buyerNumStyle = t.bodyMedium?.copyWith(
-              color: Colors.greenAccent,
+              color: MarketColors.of(context).up,
               fontWeight: FontWeight.w700,
             );
             final sellerNumStyle = t.bodyMedium?.copyWith(
-              color: Colors.redAccent,
+              color: MarketColors.of(context).down,
               fontWeight: FontWeight.w700,
             );
             // Baris muncul bertahap dari atas setiap data baru tiba (dibuka
@@ -1170,7 +1163,10 @@ class _BrokerTabState extends State<_BrokerTab> {
                               r.buyerCode,
                               style: t.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w800,
-                                color: _buyerColor(r.buyerCode, cs),
+                                color: _buyerColor(
+                                  r.buyerCode,
+                                  MarketColors.of(context),
+                                ),
                               ),
                             ),
                           ),
@@ -1204,7 +1200,10 @@ class _BrokerTabState extends State<_BrokerTab> {
                               r.sellerCode,
                               style: t.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w800,
-                                color: _sellerColor(r.sellerCode, cs),
+                                color: _sellerColor(
+                                  r.sellerCode,
+                                  MarketColors.of(context),
+                                ),
                               ),
                             ),
                           ),
@@ -1482,8 +1481,9 @@ class _CandleChartCardState extends State<_CandleChartCard> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    const upColor = Color(0xFF21C07A);
-    final downColor = Colors.red.shade600;
+    final market = MarketColors.of(context);
+    final upColor = market.up;
+    final downColor = market.down;
     final gridColor = cs.outline.withOpacity(.15);
     final chartColor = widget.isUp ? upColor : downColor;
 
@@ -2000,16 +2000,9 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                             ),
                           ),
                           const SizedBox(height: 4),
-                          row(
-                            'High',
-                            _fmtNum(cur.high),
-                            color: const Color(0xFF21C07A),
-                          ),
-                          row(
-                            'Low',
-                            _fmtNum(cur.low),
-                            color: Colors.red.shade300,
-                          ),
+                          // High/Low bukan naik/turun: tanpa warna.
+                          row('High', _fmtNum(cur.high)),
+                          row('Low', _fmtNum(cur.low)),
                           row('Open', _fmtNum(cur.open)),
                           row('Close', _fmtNum(cur.close)),
                           row('Volume', _fmtVolume(cur.volume)),

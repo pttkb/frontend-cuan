@@ -18,6 +18,8 @@ import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:cuan_app/components/live_price.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/components/lazy_tab_stack.dart';
+import 'package:cuan_app/components/price_change.dart';
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -258,8 +260,9 @@ class _HomePageState extends State<HomePage>
     final t = Theme.of(context);
     final cs = t.colorScheme;
 
-    const upColor = Color(0xFF21C07A);
-    final downColor = Colors.red.shade600;
+    final market = MarketColors.of(context);
+    final upColor = market.up;
+    final downColor = market.down;
 
     return Scaffold(
       appBar: AppBar(
@@ -904,9 +907,7 @@ class _TabListBody extends StatelessWidget {
         pct = (chg / prev) * 100.0;
       }
 
-      // 👇 3. Gunakan 'chg' hasil hitungan untuk nentuin warna hijau/merah
-      final pos = chg >= 0;
-      final color = pos ? const Color(0xFF21C07A) : Colors.red.shade600;
+      final market = MarketColors.of(context);
 
       final url = (s.logoUrl ?? '').trim();
       final hasImg = url.isNotEmpty;
@@ -964,9 +965,7 @@ class _TabListBody extends StatelessWidget {
                     formatRupiahCompact(s.netForeignIdr, withSign: true),
                     style: t.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: (s.netForeignIdr ?? 0) >= 0
-                          ? const Color(0xFF21C07A)
-                          : Colors.red.shade600,
+                      color: market.forChange(s.netForeignIdr),
                     ),
                   ),
                 // Harga live Watchlist: berdetak naik/turun saat berubah.
@@ -980,23 +979,11 @@ class _TabListBody extends StatelessWidget {
                         )
                       : t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      pos ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                      color: color,
-                      size: 20,
-                    ),
-                    Text(
-                      // 👇 4. Masukkan 'chg' dan 'pct' hasil hitungan manual tadi
-                      _fmtDelta(chg, pct),
-                      style: t.labelSmall?.copyWith(
-                        color: color,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
+                // Perubahan 0: abu tanpa panah (dulu hijau "+0").
+                PriceChange(
+                  change: chg,
+                  pct: pct,
+                  style: t.labelSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1066,16 +1053,6 @@ class _TabListBody extends StatelessWidget {
         },
       ),
     );
-  }
-
-  String _fmtDelta(double? pt, double? pct) {
-    final p0 = pt == null
-        ? '-'
-        : (pt >= 0 ? '+${pt.toStringAsFixed(0)}' : pt.toStringAsFixed(0));
-    final p1 = pct == null
-        ? '-'
-        : '${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(2)}%';
-    return '$p0  ($p1)';
   }
 }
 
@@ -1560,16 +1537,9 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                                 ),
                               ),
                               const SizedBox(height: 4),
-                              row(
-                                'High',
-                                _fmt(cur.high),
-                                color: widget.upColor,
-                              ),
-                              row(
-                                'Low',
-                                _fmt(cur.low),
-                                color: Colors.red.shade300,
-                              ),
+                              // High/Low bukan naik/turun: tanpa warna.
+                              row('High', _fmt(cur.high)),
+                              row('Low', _fmt(cur.low)),
                               row('Open', _fmt(cur.open)),
                               row('Close', _fmt(cur.close)),
                               row('Volume', _fmtVolume(cur.volume)),

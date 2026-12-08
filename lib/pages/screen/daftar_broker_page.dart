@@ -1,3 +1,4 @@
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/stagger_in.dart';
@@ -15,9 +16,6 @@ class _DaftarBrokerPageState extends State<DaftarBrokerPage> {
   int _filter = 1;
 
   // warna brand sesuai prototype
-  static const localColor = Color(0xFFFFC107); // kuning
-  static const bumnColor = Color(0xFF00BCD4); // biru
-  static const foreignColor = Color(0xFFD32F2F); // merah 600-ish
 
   Future<List<Map<String, dynamic>>>? _futureBrokers;
 
@@ -67,11 +65,11 @@ class _DaftarBrokerPageState extends State<DaftarBrokerPage> {
     final type = (rawType ?? '').toLowerCase();
     switch (type) {
       case 'local':
-        return localColor;
+        return MarketColors.of(context).local;
       case 'foreign':
-        return foreignColor;
+        return MarketColors.of(context).foreign;
       case 'bumn':
-        return bumnColor;
+        return MarketColors.of(context).bumn;
       default:
         return cs.onSurface;
     }
@@ -165,21 +163,21 @@ class _DaftarBrokerPageState extends State<DaftarBrokerPage> {
           spacing: 16,
           children: [
             legend(
-              localColor,
+              MarketColors.of(context).local,
               'Local Broker',
               t,
               cs,
               active: _filter == 0 || _filter == 1,
             ),
             legend(
-              foreignColor,
+              MarketColors.of(context).foreign,
               'Foreign Broker',
               t,
               cs,
               active: _filter == 0 || _filter == 2,
             ),
             legend(
-              bumnColor,
+              MarketColors.of(context).bumn,
               'BUMN',
               t,
               cs,

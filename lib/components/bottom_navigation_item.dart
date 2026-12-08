@@ -72,20 +72,23 @@ class CuanNavigationBar extends StatelessWidget {
       fontWeight: FontWeight.w500,
     );
 
+    // Turunkan tema app (warna latar, ikon, label per status, indikator):
+    // dulu NavigationBarThemeData baru menggantikannya seluruhnya.
+    final base = NavigationBarTheme.of(context);
     final navTheme = NavigationBarTheme(
-      data: NavigationBarThemeData(
-        labelTextStyle: MaterialStateProperty.resolveWith((states) {
-          final base = states.contains(MaterialState.selected)
+      data: base.copyWith(
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final size = states.contains(WidgetState.selected)
               ? (selectedLabelStyle ?? defaultSelected)
               : (unselectedLabelStyle ?? defaultUnselected);
-          return base;
+          return base.labelTextStyle?.resolve(states)?.merge(size) ?? size;
         }),
-        iconTheme: MaterialStateProperty.resolveWith((states) {
-          return IconThemeData(size: iconSize ?? 24);
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final icon = base.iconTheme?.resolve(states) ?? const IconThemeData();
+          return icon.copyWith(size: iconSize ?? 24);
         }),
-        // Dulu `secondary` (abu gelap) sehingga tak terlihat di mode gelap.
         indicatorColor: (indicator ?? true)
-            ? cs.primary.withValues(alpha: .18)
+            ? (base.indicatorColor ?? cs.primary.withValues(alpha: .18))
             : Colors.transparent,
       ),
       child: NavigationBar(
