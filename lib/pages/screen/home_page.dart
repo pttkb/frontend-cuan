@@ -17,6 +17,7 @@ import 'package:cuan_app/utils/rupiah_compact.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:cuan_app/components/live_price.dart';
 import 'package:cuan_app/components/stagger_in.dart';
+import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -43,10 +44,41 @@ class _HomePageState extends State<HomePage>
   static String get _wsBaseUrl => AppConfig.baseUrl.replaceFirst('http', 'ws');
   bool _isCandle = false;
 
+  /// Tab Home di menu bawah sedang tampil. Halaman tetap hidup saat tab
+  /// lain dibuka (LazyTabStack), jadi harga live dan pembaruan grafik
+  /// dihentikan selama tidak tampil, lalu disambung lagi saat kembali.
+  bool _tabActive = true;
+
+  /// Data awal sudah dimuat dan live sudah pernah dimulai.
+  bool _liveReady = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _stocksProvider = context.read<StocksProvider>();
+    final active = TabActive.of(context);
+    if (active != _tabActive) {
+      _tabActive = active;
+      _onHomeTabActiveChanged(active);
+    }
+  }
+
+  void _onHomeTabActiveChanged(bool active) {
+    if (!_liveReady) return; // initState yang akan memulai live
+    final p = _stocksProvider;
+    if (!active) {
+      _subscribedTab = null;
+      p.stopLivePrices();
+      p.stopIhsgLive();
+      return;
+    }
+    // Watchlist bisa berubah di tab lain (bintang di detail saham).
+    unawaited(_subscribeActiveTab());
+    p.startIhsgLive(wsBaseUrl: _wsBaseUrl);
+    if (isIdxSessionActive(DateTime.now().toUtc()) &&
+        p.isIndexStale(_chartRefreshInterval)) {
+      unawaited(p.refreshIndexQuietly());
+    }
   }
 
   /// Jeda pembaruan otomatis grafik IHSG intraday (chip 1D) selama bursa buka.
@@ -85,6 +117,10 @@ class _HomePageState extends State<HomePage>
       if (chartWasStale) unawaited(p.refreshIndexQuietly());
 
       if (!mounted) return;
+      _liveReady = true;
+      // Sudah pindah ke tab lain sebelum data selesai dimuat: live dimulai
+      // saat Home dibuka lagi.
+      if (!_tabActive) return;
 
       await _subscribeActiveTab();
       p.startIhsgLive(wsBaseUrl: _wsBaseUrl);
@@ -93,7 +129,7 @@ class _HomePageState extends State<HomePage>
 
   /// Muat ulang grafik 1D hanya kalau layar ini tampil, app di depan, dan bursa sedang buka.
   void _refreshChartIfDue() {
-    if (!mounted || !_appResumed) return;
+    if (!mounted || !_appResumed || !_tabActive) return;
     if (!isIdxSessionActive(DateTime.now().toUtc())) return;
     _stocksProvider.refreshIndexQuietly();
   }
@@ -104,6 +140,7 @@ class _HomePageState extends State<HomePage>
     // Kembali dari background: kalau grafik sudah basi, segarkan sekarang (jangan tunggu timer)
     if (_appResumed &&
         mounted &&
+        _tabActive &&
         isIdxSessionActive(DateTime.now().toUtc()) &&
         _stocksProvider.isIndexStale(_chartRefreshInterval)) {
       _stocksProvider.refreshIndexQuietly();

@@ -1,5 +1,5 @@
 import 'package:cuan_app/components/bottom_navigation_item.dart';
-import 'package:cuan_app/components/fade_through.dart';
+import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:cuan_app/pages/screen/community_page.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
 import 'package:cuan_app/pages/screen/market_page.dart';
@@ -7,15 +7,6 @@ import 'package:cuan_app/pages/screen/modul_page.dart';
 import 'package:cuan_app/pages/screen/research_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cuan_app/config/app_routes.dart';
-
-// TODO: ganti dengan page benerannya kalau sudah ada
-// import 'package:cuan_app/pages/home_page.dart';      // stub / halamanmu
-// import 'package:cuan_app/pages/market_page.dart';    // stub / halamanmu
-// import 'package:cuan_app/pages/modal_page.dart';     // stub / halamanmu
-// import 'package:cuan_app/pages/news_page.dart';      // stub / halamanmu
-// import 'package:cuan_app/pages/research_page.dart';  // stub / halamanmu
-// import 'package:cuan_app/pages/course_page.dart';    // stub / halamanmu
 
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
@@ -54,44 +45,38 @@ class _MainPageState extends State<MainPage> {
       label: 'Journal',
     ),
     NavItem(
-      icon: Icons.people,
-      selectedIcon: Icons.article,
+      icon: Icons.people_outline,
+      selectedIcon: Icons.people,
       label: 'Community',
     ),
   ];
 
+  void _select(int i) {
+    if (i == _index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _index = i);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // Pindah tab: halaman lama memudar cepat, halaman baru masuk memudar
-      // sambil membesar tipis. Halaman tetap dibuat ulang per tab seperti
-      // sebelumnya (mis. Community memutar animasi masuknya lagi).
-      body: FadeThroughSwitcher(
-        child: KeyedSubtree(key: ValueKey(_index), child: _pages[_index]),
-      ),
-      bottomNavigationBar: CuanNavigationBar(
-        items: _items,
-        currentIndex: _index,
-        onTap: (i) {
-          if (i == _index) return;
-          HapticFeedback.selectionClick();
-          setState(() => _index = i);
-        },
-        // labelBehavior: NavigationDestinationLabelBehavior.alwaysShow, // opsional
-        selectedLabelStyle: const TextStyle(
-          fontSize: 10,
-          height: 1.1,
-          fontWeight: FontWeight.w700,
+    // Back Android di tab selain Home: kembali ke Home dulu, bukan keluar app.
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _select(0);
+      },
+      child: Scaffold(
+        // Halaman tab dibangun sekali lalu tetap hidup (scroll, filter, data
+        // tidak hilang). Tanpa extendBody: isi berakhir di atas menu bawah,
+        // jadi tidak perlu spacer manual.
+        body: LazyTabStack(index: _index, children: _pages),
+        bottomNavigationBar: CuanNavigationBar(
+          items: _items,
+          currentIndex: _index,
+          onTap: _select,
+          iconSize: 22,
         ),
-        unselectedLabelStyle: const TextStyle(
-          fontSize: 10,
-          height: 1.1,
-          fontWeight: FontWeight.w500,
-        ),
-        iconSize: 22,
-        textScaleFactor: 0.95, // sedikit kecil agar tidak wrap di device kecil
       ),
-      extendBody: true,
     );
   }
 }

@@ -39,8 +39,9 @@ class CuanNavigationBar extends StatelessWidget {
   final TextStyle? unselectedLabelStyle;
   final double? iconSize;
 
-  /// Scale khusus untuk teks di nav bar (agar tidak terpengaruh setting OS yang besar)
-  final double textScaleFactor;
+  /// Batas atas skala huruf label (setting ukuran huruf HP tetap dihormati
+  /// sampai batas ini, supaya label tidak terpotong).
+  final double maxTextScale;
 
   const CuanNavigationBar({
     super.key,
@@ -53,19 +54,20 @@ class CuanNavigationBar extends StatelessWidget {
     this.selectedLabelStyle,
     this.unselectedLabelStyle,
     this.iconSize,
-    this.textScaleFactor = 1.0,
+    this.maxTextScale = 1.15,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // Label minimal 12sp (dulu 10sp dikali 0,95).
     final TextStyle defaultSelected = const TextStyle(
-      fontSize: 10,
+      fontSize: 12,
       height: 1.1,
       fontWeight: FontWeight.w700,
     );
     final TextStyle defaultUnselected = const TextStyle(
-      fontSize: 10,
+      fontSize: 12,
       height: 1.1,
       fontWeight: FontWeight.w500,
     );
@@ -81,8 +83,9 @@ class CuanNavigationBar extends StatelessWidget {
         iconTheme: MaterialStateProperty.resolveWith((states) {
           return IconThemeData(size: iconSize ?? 24);
         }),
+        // Dulu `secondary` (abu gelap) sehingga tak terlihat di mode gelap.
         indicatorColor: (indicator ?? true)
-            ? cs.secondary.withOpacity(.15)
+            ? cs.primary.withValues(alpha: .18)
             : Colors.transparent,
       ),
       child: NavigationBar(
@@ -111,11 +114,11 @@ class CuanNavigationBar extends StatelessWidget {
       ),
     );
 
-    // Clamp text scale khusus nav bar
-    return MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(textScaler: TextScaler.linear(textScaleFactor)),
+    // Slot sempit (HP ≤ 400 dp dengan 5 menu): "Community" 12sp sudah
+    // ±63 dp dari 72 dp, jadi skala huruf tidak dibesarkan lagi.
+    final slot = MediaQuery.sizeOf(context).width / items.length;
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: slot >= 80 ? maxTextScale : 1.0,
       child: navTheme,
     );
   }

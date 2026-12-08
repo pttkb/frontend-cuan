@@ -292,7 +292,7 @@ class _ResearchPageState extends State<ResearchPage> {
             },
           ),
 
-          const SizedBox(height: 90),
+          const SizedBox(height: 16),
         ],
       ),
     );

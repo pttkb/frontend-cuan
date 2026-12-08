@@ -466,7 +466,7 @@ class _ModulPageState extends State<ModulPage> {
             ),
           ],
 
-          const SliverToBoxAdapter(child: SizedBox(height: 90)),
+          const SliverToBoxAdapter(child: SizedBox(height: 16)),
         ],
       ],
     );
