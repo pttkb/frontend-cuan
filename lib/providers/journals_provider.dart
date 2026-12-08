@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/data/services/journals_service.dart';
 import 'package:cuan_app/data/model/journal_models.dart';
@@ -33,7 +34,7 @@ class JournalsProvider extends ChangeNotifier {
       items = r.items;
       nextCursor = r.nextCursor;
     } catch (e) {
-      errList = e.toString();
+      errList = friendlyError(e, fallback: 'Gagal memuat journal.');
     } finally {
       loadingList = false;
       notifyListeners();
@@ -57,7 +58,7 @@ class JournalsProvider extends ChangeNotifier {
     } on JournalPaywalled catch (e) {
       preview = e.preview;
     } catch (e) {
-      errDetail = e.toString();
+      errDetail = friendlyError(e, fallback: 'Gagal memuat isi journal.');
     } finally {
       loadingDetail = false;
       notifyListeners();

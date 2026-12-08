@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/config/api_paths.dart';
 import 'package:cuan_app/data/core/api_client.dart';
 import 'package:cuan_app/data/core/auth_interceptor.dart';
@@ -36,21 +37,19 @@ class ScreeningService {
   }
 
   /// Simpan berita pilihan sebagai berita pendukung.
-  Future<Screening> save(String id, List<String> keys) async => _one(
-    await _dio.post(ApiPaths.screeningSave(id), data: {'keys': keys}),
-  );
+  Future<Screening> save(String id, List<String> keys) async =>
+      _one(await _dio.post(ApiPaths.screeningSave(id), data: {'keys': keys}));
 
   /// Pesan galat dari backend (`detail`), atau pesan umum.
   static String messageOf(Object error) {
-    if (error is DioException) {
-      final data = error.response?.data;
-      if (data is Map && data['detail'] is String) {
-        return data['detail'] as String;
-      }
-      if (error.response?.statusCode == 403) {
-        return 'Fitur ini khusus superadmin.';
-      }
+    if (error is DioException &&
+        error.response?.statusCode == 403 &&
+        apiDetailMessage(error) == null) {
+      return 'Fitur ini khusus superadmin.';
     }
-    return 'Gagal menghubungi server. Cek koneksi lalu coba lagi.';
+    return friendlyError(
+      error,
+      fallback: 'Gagal menghubungi server. Cek koneksi lalu coba lagi.',
+    );
   }
 }

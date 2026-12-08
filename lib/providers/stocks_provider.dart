@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/controllers/chart_payload_cache.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
@@ -450,7 +451,7 @@ class StocksProvider extends ChangeNotifier {
     try {
       await _loadIndexBars();
     } catch (e) {
-      errIndex = 'Gagal memuat chart IHSG: $e';
+      errIndex = friendlyError(e, fallback: 'Gagal memuat chart IHSG.');
     } finally {
       loadingIndex = false;
       notifyListeners();
@@ -544,7 +545,7 @@ class StocksProvider extends ChangeNotifier {
       );
       _tvCache.put(_ihsgSymbol, timeframe, payload);
     } catch (e) {
-      error = 'Gagal memuat chart TradingView: $e';
+      error = friendlyError(e, fallback: 'Gagal memuat chart.');
     }
     // User sudah pindah timeframe: hasil ini cukup masuk cache.
     if (timeframe != tvTimeframe) return;

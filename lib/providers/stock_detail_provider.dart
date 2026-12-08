@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 
 import 'package:cuan_app/controllers/chart_payload_cache.dart';
@@ -125,7 +126,7 @@ class StockDetailProvider extends ChangeNotifier {
       earningsMatrix = futures[5] as List<dynamic>;
     } catch (e) {
       if (seq != _loadSeq) return;
-      error = e.toString();
+      error = friendlyError(e, fallback: 'Gagal memuat data saham.');
       debugPrint("Error loadAll: $e");
     } finally {
       if (seq == _loadSeq) {
@@ -155,7 +156,7 @@ class StockDetailProvider extends ChangeNotifier {
       candles = result;
     } catch (e) {
       if (seq != _candleSeq) return;
-      error = e.toString();
+      error = friendlyError(e, fallback: 'Gagal memuat data saham.');
     } finally {
       if (seq == _candleSeq) {
         loading = false;
@@ -199,7 +200,7 @@ class StockDetailProvider extends ChangeNotifier {
       );
       _tvCache.put(ticker, timeframe, payload);
     } catch (e) {
-      error = 'Gagal memuat chart TradingView: $e';
+      error = friendlyError(e, fallback: 'Gagal memuat chart.');
     }
     // User sudah pindah timeframe/emiten: hasil ini cukup masuk cache.
     if (ticker != _tvTicker || timeframe != tvTimeframe) return;

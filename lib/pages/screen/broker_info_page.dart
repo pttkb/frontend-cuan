@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/utils/number_format.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
@@ -173,7 +174,13 @@ class _BrokerInfoPageState extends State<BrokerInfoPage> {
               style: t.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
-            Text('${snap.error}', textAlign: TextAlign.center),
+            Text(
+              friendlyError(
+                snap.error,
+                fallback: 'Coba lagi beberapa saat lagi.',
+              ),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _refresh,

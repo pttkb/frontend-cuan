@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
@@ -80,7 +81,7 @@ class _MarketSearchPageState extends State<MarketSearchPage> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = friendlyError(e, fallback: 'Gagal memuat daftar saham.');
         _isLoading = false;
       });
     }

@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/utils/price_scale.dart';
@@ -263,7 +264,14 @@ class _StockDetailPageState extends State<StockDetailPage> {
                           } catch (e) {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(e.toString())),
+                                SnackBar(
+                                  content: Text(
+                                    friendlyError(
+                                      e,
+                                      fallback: 'Gagal memperbarui Watchlist.',
+                                    ),
+                                  ),
+                                ),
                               );
                             }
                           }

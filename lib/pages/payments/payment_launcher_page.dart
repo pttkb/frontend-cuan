@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
@@ -104,9 +105,16 @@ class _PaymentLauncherPageState extends State<PaymentLauncherPage> {
       Navigator.pop(context, result ?? false);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Terjadi kesalahan: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            friendlyError(
+              e,
+              fallback: 'Gagal menyiapkan pembayaran. Coba lagi.',
+            ),
+          ),
+        ),
+      );
       Navigator.pop(context, false);
     } finally {
       if (mounted) {

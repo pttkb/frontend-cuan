@@ -1,9 +1,9 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 
 import 'package:cuan_app/data/model/checkout_response.dart';
 import 'package:cuan_app/data/services/checkout_service.dart';
 import 'package:cuan_app/data/services/qris_service.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 class QrisProvider extends ChangeNotifier {
@@ -70,22 +70,8 @@ class QrisProvider extends ChangeNotifier {
 
   // Pesan yang bisa dibaca user: pakai `detail` dari backend kalau ada,
   // bukan teks mentah DioException.
-  String _checkoutErrorMessage(Object e) {
-    if (e is DioException) {
-      if (e.type == DioExceptionType.receiveTimeout ||
-          e.type == DioExceptionType.connectionTimeout) {
-        return 'Server terlalu lama merespons. Silakan coba lagi.';
-      }
-      if (e.type == DioExceptionType.connectionError) {
-        return 'Tidak bisa terhubung ke server. Periksa koneksi internet kamu.';
-      }
-      final data = e.response?.data;
-      if (data is Map && data['detail'] is String) {
-        return data['detail'] as String;
-      }
-    }
-    return 'Gagal memulai checkout. Silakan coba lagi.';
-  }
+  String _checkoutErrorMessage(Object e) =>
+      friendlyError(e, fallback: 'Gagal memulai checkout. Silakan coba lagi.');
 
   void _startPolling() {
     _pollTimer?.cancel();

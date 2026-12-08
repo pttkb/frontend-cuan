@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 
 import 'package:cuan_app/data/model/market_item.dart';
@@ -44,7 +45,7 @@ class MarketProvider extends ChangeNotifier {
       losers = r[1];
       volume = r[2];
     } catch (e) {
-      error = e.toString();
+      error = friendlyError(e, fallback: 'Gagal memuat data pasar.');
     } finally {
       loading = false;
       notifyListeners();
@@ -67,7 +68,7 @@ class MarketProvider extends ChangeNotifier {
       if (metric == 'volume') volume = list;
       notifyListeners();
     } catch (e) {
-      error = e.toString();
+      error = friendlyError(e, fallback: 'Gagal memuat data pasar.');
       notifyListeners();
     }
   }

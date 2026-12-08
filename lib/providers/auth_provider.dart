@@ -74,8 +74,9 @@ class AuthProvider extends ChangeNotifier {
       _otpPhone = otp.phone;
       return null; // sukses; lanjut ke OTP
     } catch (e) {
-      print('LOGIN ERROR >>> $e');
-      return 'Login gagal. Cek kredensial / jaringan.';
+      // Pesan dari backend (mis. password salah, akun terkunci) atau
+      // jaringan; dulu semua kegagalan jadi satu kalimat yang sama.
+      return friendlyError(e, fallback: 'Login gagal. Coba lagi.');
     } finally {
       _loading = false;
       notifyListeners();
@@ -188,14 +189,9 @@ class AuthProvider extends ChangeNotifier {
 
       resetRegisterDraft(); // bereskan draft
       return null; // sukses
-    } on DioException catch (e) {
-      // Mis. auto-login gagal: jangan tampilkan "DioException [...]" mentah.
-      return apiDetailMessage(e) ?? 'Gagal terhubung ke server. Coba lagi.';
     } catch (e) {
-      final msg = e.toString();
-      return msg.startsWith('Exception: ')
-          ? msg.substring('Exception: '.length)
-          : 'Gagal daftar. Coba lagi.';
+      // Mis. auto-login gagal: jangan tampilkan "DioException [...]" mentah.
+      return friendlyError(e, fallback: 'Gagal daftar. Coba lagi.');
     } finally {
       _loading = false;
       notifyListeners();
@@ -227,7 +223,7 @@ class AuthProvider extends ChangeNotifier {
       _me = await _users.me(); // <-- refresh setelah update
       return null;
     } catch (e) {
-      return 'Gagal menyimpan profil';
+      return friendlyError(e, fallback: 'Gagal menyimpan profil.');
     } finally {
       _loading = false;
       notifyListeners();

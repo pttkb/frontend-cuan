@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 
 import 'package:cuan_app/data/model/search_models.dart';
@@ -30,7 +31,7 @@ class SearchProvider extends ChangeNotifier {
         final r = await _svc.search(q: q.trim(), type: type, limit: limit);
         results = r.results;
       } catch (e) {
-        error = e.toString();
+        error = friendlyError(e, fallback: 'Pencarian gagal. Coba lagi.');
       } finally {
         loading = false;
         notifyListeners();

@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
@@ -136,7 +137,12 @@ class _OtpInsertPageState extends State<OtpInsertPage> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Gagal verifikasi. Periksa jaringan kamu.');
+      // Pesan backend (kode salah/kedaluwarsa, terlalu sering dicoba) atau
+      // jaringan; dulu semuanya "Periksa jaringan kamu".
+      setState(
+        () =>
+            _error = friendlyError(e, fallback: 'Gagal verifikasi. Coba lagi.'),
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

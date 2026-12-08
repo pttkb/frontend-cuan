@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/data/model/community_models.dart';
 import 'package:cuan_app/data/services/community_service.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +19,7 @@ class CommunityProvider extends ChangeNotifier {
     try {
       link = await _svc.getJoinLink();
     } catch (e) {
-      error = e.toString();
+      error = friendlyError(e, fallback: 'Gagal memuat link komunitas.');
     } finally {
       loading = false;
       notifyListeners();

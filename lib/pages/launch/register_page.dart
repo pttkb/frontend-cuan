@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/components/auth_switch_link.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/gestures.dart';
@@ -140,7 +141,11 @@ class _RegisterPageState extends State<RegisterPage> {
     } catch (e) {
       setState(() => _checking = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal memeriksa akun. Coba lagi.')),
+        SnackBar(
+          content: Text(
+            friendlyError(e, fallback: 'Gagal memeriksa akun. Coba lagi.'),
+          ),
+        ),
       );
     }
   }
