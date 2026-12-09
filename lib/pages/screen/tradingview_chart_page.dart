@@ -11,6 +11,8 @@ import 'package:cuan_app/controllers/chart_drawings_controller.dart';
 import 'package:cuan_app/controllers/chart_indicators_controller.dart';
 import 'package:cuan_app/data/model/active_chart_indicator.dart';
 import 'package:cuan_app/data/model/chart_timeframe.dart';
+import 'package:cuan_app/utils/live_bar.dart';
+import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:flutter/material.dart';
 import 'home_page.dart' show Ohlc; // reuse model yg udah ada
 
@@ -123,7 +125,18 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
               source.payload?.candles ?? const <Ohlc>[];
           final List<Ohlc> candles = payloadCandles;
           final double? liveLast = source.liveLast;
-          final Ohlc? liveBar = liveLast == null || candles.isEmpty
+          final PriceStamp? liveStamp = source.liveStamp;
+          // Harga live hanya menimpa bar terakhir kalau memang milik bar itu (bukan, misalnya,
+          // harga kemarin di atas candle hari ini, atau harga 10:31 di atas bar 10:29).
+          final Ohlc? liveBar =
+              liveLast == null ||
+                  liveStamp == null ||
+                  candles.isEmpty ||
+                  !liveFitsLastBar(
+                    barStart: candles.last.time,
+                    interval: source.timeframe.apiInterval,
+                    stamp: liveStamp,
+                  )
               ? null
               : Ohlc(
                   time: candles.last.time,

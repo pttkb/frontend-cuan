@@ -9,19 +9,27 @@ import 'package:cuan_app/data/model/dividend_item.dart';
 import 'package:cuan_app/data/model/key_stats_latest.dart';
 import 'package:cuan_app/data/model/ratio_item.dart';
 import 'package:cuan_app/data/model/stock_detail.dart';
-import 'package:cuan_app/data/services/live_prices_ws.dart';
+import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
+import 'package:cuan_app/utils/live_bar.dart';
+import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:flutter/material.dart';
 
 class StockDetailProvider extends ChangeNotifier {
   final StocksService api;
-  StockDetailProvider(this.api);
+  StockDetailProvider(this.api, {LiveSocketFactory? openSocket})
+    : _openSocket = openSocket ?? ((Uri uri) => LiveSocket(uri));
+
+  final LiveSocketFactory _openSocket;
 
   bool loading = false;
   String? error;
 
   StockDetail? detail;
   List<CandleItem> candles = const [];
+
+  /// Interval [candles] (dari [loadAll]/[fetchCandles] terakhir yang berhasil).
+  String _candleInterval = '1m';
   KeyStatsLatest? latest;
   List<DividendItem> dividends = const [];
   List<RatioItem> ratios = const [];
@@ -71,18 +79,13 @@ class StockDetailProvider extends ChangeNotifier {
       dividends = const [];
       ratios = const [];
       earningsMatrix = [];
+      _resetLive();
     }
     _ticker = ticker;
 
     loading = true;
     error = null;
     notifyListeners();
-
-    // reset live per ticker
-    liveLast = null;
-    liveChangePoint = null;
-    liveChangePct = null;
-    liveTs = null;
 
     try {
       final futures = await Future.wait([
@@ -116,6 +119,7 @@ class StockDetailProvider extends ChangeNotifier {
 
       detail = futures[0] as StockDetail;
       candles = futures[1] as List<CandleItem>;
+      if (withCandles) _candleInterval = candleInterval;
 
       // Karena futures[2] bisa me-return null (jika API error 404),
       // kita cast ke nullable KeyStatsLatest?
@@ -154,6 +158,7 @@ class StockDetailProvider extends ChangeNotifier {
       );
       if (seq != _candleSeq || !_sameTicker(ticker, _ticker)) return;
       candles = result;
+      _candleInterval = interval;
     } catch (e) {
       if (seq != _candleSeq) return;
       error = friendlyError(e, fallback: 'Gagal memuat data saham.');
@@ -211,68 +216,97 @@ class StockDetailProvider extends ChangeNotifier {
   }
 
   // ===================== LIVE WS (1 ticker) =====================
-  LivePricesWS? _ws;
-  StreamSubscription? _wsSub;
+  LiveSocket? _socket;
+  StreamSubscription<Map<String, dynamic>>? _wsSub;
   String? _wsSymbol;
 
   double? liveLast;
   double? liveChangePoint;
   double? liveChangePct;
   DateTime? liveTs;
+  PriceStamp? _liveStamp;
+
+  /// Tanggal dan jam harga live terakhir (untuk label kesegaran); null = belum ada tick.
+  PriceStamp? get liveStamp => _liveStamp;
+
+  LiveStatus get liveStatus => _socket?.status.value ?? LiveStatus.connecting;
+
+  /// [candles] dengan candle terakhir mengikuti harga live, hanya bila harga itu memang milik
+  /// bar terakhir (lihat [liveFitsLastBar]); selain itu [candles] apa adanya.
+  List<CandleItem> get chartCandles {
+    final double? last = liveLast;
+    final PriceStamp? stamp = _liveStamp;
+    if (last == null || stamp == null || candles.isEmpty) return candles;
+    final CandleItem bar = candles.last;
+    if (!liveFitsLastBar(barStart: bar.ts, interval: _candleInterval, stamp: stamp)) {
+      return candles;
+    }
+    final double high = bar.high ?? bar.close ?? last;
+    final double low = bar.low ?? bar.close ?? last;
+    return <CandleItem>[
+      ...candles.take(candles.length - 1),
+      CandleItem(
+        ts: bar.ts,
+        open: bar.open ?? last,
+        high: high > last ? high : last,
+        low: low < last ? low : last,
+        close: last,
+        volume: bar.volume,
+      ),
+    ];
+  }
+
+  void _resetLive() {
+    liveLast = null;
+    liveChangePoint = null;
+    liveChangePct = null;
+    liveTs = null;
+    _liveStamp = null;
+  }
 
   void startLive({required String wsBaseUrl, required String symbol}) {
     final sym = symbol.trim().toUpperCase();
     if (sym.isEmpty) return;
 
     // Jangan dobel koneksi kalau masih symbol yang sama
-    if (_ws != null && _wsSymbol == sym) return;
+    if (_socket != null && _wsSymbol == sym) return;
 
     stopLive(); // tutup koneksi lama bila ada
+    if (!_sameTicker(_ticker, sym)) _resetLive();
 
     _wsSymbol = sym;
-    final uri = Uri.parse('$wsBaseUrl/ws/prices?symbols=$sym');
-
-    _ws = LivePricesWS()..connect(uri);
-
-    _wsSub = _ws!.stream.listen((msg) {
-      final type = msg['type'];
-
-      if (type == 'error') {
-        // ignore: avoid_print
-        print('DETAIL WS ERROR: ${msg['message']}');
-        return;
-      }
-
-      if (type != 'tick') return;
-
-      final data = msg['data'];
-      if (data is! Map) return;
-
-      final rowAny = data[sym];
-      if (rowAny is! Map) return;
-
-      final row = Map<String, dynamic>.from(rowAny);
-
-      liveLast = (row['last'] as num?)?.toDouble();
-      liveChangePoint = (row['change_point'] as num?)?.toDouble();
-      liveChangePct = (row['change_pct'] as num?)?.toDouble();
-
-      // optional: kalau backend ngirim date/ts
-      final d = row['date']?.toString();
-      if (d != null) liveTs = DateTime.tryParse(d);
-
-      // Patch ke model detail biar UI yang pakai detail juga ikut hidup
-      if (detail != null && liveLast != null) {
-        detail = detail!.copyWith(
-          lastPrice: liveLast,
-          // kalau kamu punya field changePoint/changePct di StockDetail, isi juga:
-          // changePoint: liveChangePoint,
-          // changePct: liveChangePct,
-        );
-      }
-
-      notifyListeners();
+    final LiveSocket socket = _openSocket(
+      Uri.parse('$wsBaseUrl/ws/prices?symbols=$sym'),
+    );
+    _socket = socket;
+    socket.status.addListener(notifyListeners);
+    _wsSub = socket.messages.listen((Map<String, dynamic> msg) {
+      // Pesan dari koneksi ticker sebelumnya yang belum sempat berhenti: abaikan.
+      if (!identical(_socket, socket)) return;
+      _onTick(sym, msg);
     });
+  }
+
+  void _onTick(String sym, Map<String, dynamic> msg) {
+    if (msg['type'] != 'tick') return;
+    final data = msg['data'];
+    if (data is! Map) return;
+    final rowAny = data[sym];
+    if (rowAny is! Map) return;
+    final row = Map<String, dynamic>.from(rowAny);
+
+    liveLast = (row['last'] as num?)?.toDouble();
+    liveChangePoint = (row['change_point'] as num?)?.toDouble();
+    liveChangePct = (row['change_pct'] as num?)?.toDouble();
+    final d = row['date']?.toString();
+    if (d != null) liveTs = DateTime.tryParse(d);
+    _liveStamp = PriceStamp.fromJson(row) ?? _liveStamp;
+
+    // Patch ke model detail biar UI yang pakai detail juga ikut hidup
+    if (detail != null && liveLast != null && _sameTicker(detail!.ticker, sym)) {
+      detail = detail!.copyWith(lastPrice: liveLast);
+    }
+    notifyListeners();
   }
 
   /// Tutup koneksi live. Kalau [symbol] diisi, hanya ditutup bila koneksi yang
@@ -280,11 +314,15 @@ class StockDetailProvider extends ChangeNotifier {
   /// setelah halaman detail baru sudah membuka koneksinya sendiri.
   void stopLive({String? symbol}) {
     if (symbol != null && !_sameTicker(symbol.trim(), _wsSymbol)) return;
+    final LiveSocket? socket = _socket;
+    _socket = null;
+    _wsSymbol = null;
     _wsSub?.cancel();
     _wsSub = null;
-    _ws?.close();
-    _ws = null;
-    _wsSymbol = null;
+    if (socket != null) {
+      socket.status.removeListener(notifyListeners);
+      socket.close();
+    }
   }
 
   @override

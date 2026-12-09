@@ -1,4 +1,7 @@
+import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/price_change.dart';
+import 'package:cuan_app/data/services/live_socket.dart';
+import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/core/api_error.dart';
 import 'dart:async';
@@ -319,6 +322,14 @@ class _StockDetailPageState extends State<StockDetailPage> {
                               change: chg.toInt(),
                               changePct: pct,
                               logoUrl: widget.logoUrl,
+                              freshness: FreshnessLabel(
+                                offline: p.liveStatus == LiveStatus.offline,
+                                compute: (DateTime now) => freshnessLabel(
+                                  status: p.liveStatus,
+                                  stamp: p.liveStamp,
+                                  nowUtc: now,
+                                ),
+                              ),
                             ),
                           ),
 
@@ -356,7 +367,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                     duration: const Duration(milliseconds: 200),
                                     child: _CandleChartCard(
                                       ticker: widget.ticker,
-                                      candles: p.candles,
+                                      // Candle terakhir ikut harga live bila memang bar yang sama
+                                      candles: p.chartCandles,
                                       isUp: isUp,
                                       isCandle: _isCandle,
                                       currentRange: _ranges[_chartRangeIndex],
@@ -570,6 +582,9 @@ class _StockHeader extends StatelessWidget {
   final int price, change;
   final double changePct;
   final String? logoUrl;
+
+  /// Label kesegaran harga di bawah angka perubahan.
+  final Widget? freshness;
   const _StockHeader({
     required this.ticker,
     required this.company,
@@ -577,6 +592,7 @@ class _StockHeader extends StatelessWidget {
     required this.change,
     required this.changePct,
     this.logoUrl,
+    this.freshness,
   });
 
   @override
@@ -655,6 +671,7 @@ class _StockHeader extends StatelessWidget {
               iconSize: 24,
               style: t.labelSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
+            ?freshness,
           ],
         ),
       ],
