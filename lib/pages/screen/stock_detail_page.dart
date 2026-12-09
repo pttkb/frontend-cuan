@@ -217,10 +217,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                     // dan back dari sana langsung ke Home.
                     onPressed: () => Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            const MarketSearchPage(backToHome: true),
-                      ),
+                      searchRoute(backToHome: true),
                     ),
                   ),
                   Consumer<StocksProvider>(

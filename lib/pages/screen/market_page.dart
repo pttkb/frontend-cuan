@@ -116,7 +116,7 @@ class _MarketPageState extends State<MarketPage> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const MarketSearchPage()),
+                searchRoute(),
               );
             },
           ),
