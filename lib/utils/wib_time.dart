@@ -39,3 +39,9 @@ String formatWibDateTime(DateTime t) {
   return '${w.day} ${_bulanPendek[w.month - 1]} ${w.year}, '
       '${_two(w.hour)}:${_two(w.minute)} WIB';
 }
+
+const _hariPendek = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+/// Tanggal kalender (komponen y/m/d dipakai apa adanya) -> "Jum, 5 Des".
+String formatHariTanggal(DateTime date) =>
+    '${_hariPendek[date.weekday - 1]}, ${date.day} ${_bulanPendek[date.month - 1]}';
