@@ -442,21 +442,38 @@ class StocksProvider extends ChangeNotifier {
     );
   }
 
+  /// Naik setiap permintaan chart IHSG; jawaban dengan nomor lama dibuang supaya chip yang
+  /// diganti cepat (1D -> 1W -> 1M) tidak berakhir menampilkan rentang yang salah.
+  int _indexSeq = 0;
+
+  /// Rentang (chip) milik [ihsgCandles] yang sedang tampil.
+  String? _ihsgCandlesRange;
+
   /// Candles IHSG untuk chart di HomePage.
   Future<void> fetchIndexCandles({bool force = false}) async {
     if (ihsgCandles.isNotEmpty && !force) return;
+    final int seq = ++_indexSeq;
 
     loadingIndex = true;
     errIndex = null;
     notifyListeners();
 
     try {
-      await _loadIndexBars();
+      await _loadIndexBars(seq);
     } catch (e) {
+      if (seq != _indexSeq) return;
       errIndex = friendlyError(e, fallback: 'Gagal memuat chart IHSG.');
+      // Gagal pindah rentang: jangan biarkan bar rentang lama tampil di bawah chip baru.
+      if (_ihsgCandlesRange != indexInterval) {
+        ihsgCandles = [];
+        ihsgChartPayload = null;
+        _ihsgCandlesRange = null;
+      }
     } finally {
-      loadingIndex = false;
-      notifyListeners();
+      if (seq == _indexSeq) {
+        loadingIndex = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -474,24 +491,25 @@ class StocksProvider extends ChangeNotifier {
   Future<void> refreshIndexQuietly() async {
     if (loadingIndex || indexInterval != '1D') return;
     try {
-      await _loadIndexBars();
-      notifyListeners();
+      if (await _loadIndexBars(++_indexSeq)) notifyListeners();
     } catch (_) {
       // abaikan; coba lagi di putaran berikutnya
     }
   }
 
-  Future<void> _loadIndexBars() async {
-    final ({String interval, int limit}) candles = _indexCandleSpec(
-      indexInterval,
-    );
+  /// Ambil bar rentang yang aktif saat dipanggil. Jawaban yang datang setelah permintaan lain
+  /// dimulai ([seq] bukan yang terbaru) dibuang -> false.
+  Future<bool> _loadIndexBars(int seq) async {
+    final String range = indexInterval;
+    final ({String interval, int limit}) candles = _indexCandleSpec(range);
 
     // Panggil endpoint baru yang sudah punya indikator
     final ChartPayload payload = await _svc.getIhsgChartWithIndicators(
       interval: candles.interval,
       limit: candles.limit,
     );
-    final List<Ohlc> bars = indexInterval == '1D'
+    if (seq != _indexSeq) return false;
+    final List<Ohlc> bars = range == '1D'
         ? _lastSessionBars(payload.candles)
         : payload.candles;
     ihsgChartPayload = ChartPayload(candles: bars);
@@ -509,7 +527,9 @@ class StocksProvider extends ChangeNotifier {
           ),
         )
         .toList();
+    _ihsgCandlesRange = range;
     ihsgFetchedAt = DateTime.now();
+    return true;
   }
 
   /// Ganti resolusi candle di halaman TradingView (Model B: resolusi, bukan window).

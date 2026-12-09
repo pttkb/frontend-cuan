@@ -527,20 +527,26 @@ class _HomePageState extends State<HomePage>
                               else
                                 GestureDetector(
                                   onTap: () => _openTradingViewPage(context),
-                                  child: _IhsgCandleChart(
-                                    candles: candles,
-                                    upColor: upColor,
-                                    downColor: downColor,
-                                    gridColor: cs.outline.withOpacity(.15),
-                                    isUp: isUp,
-                                    baselinePrice: baselinePrice,
-                                    isCandle: _isCandle,
-                                    currentRange: p.indexInterval,
-                                    prevClose:
-                                        (p.ihsgLast != null &&
-                                            p.ihsgChangePoint != null)
-                                        ? (p.ihsgLast! - p.ihsgChangePoint!)
-                                        : null,
+                                  // Meredup selama rentang baru dimuat (chart lama tetap terlihat),
+                                  // sama seperti chart di detail saham.
+                                  child: AnimatedOpacity(
+                                    opacity: loading ? .45 : 1,
+                                    duration: const Duration(milliseconds: 200),
+                                    child: _IhsgCandleChart(
+                                      candles: candles,
+                                      upColor: upColor,
+                                      downColor: downColor,
+                                      gridColor: cs.outline.withOpacity(.15),
+                                      isUp: isUp,
+                                      baselinePrice: baselinePrice,
+                                      isCandle: _isCandle,
+                                      currentRange: p.indexInterval,
+                                      prevClose:
+                                          (p.ihsgLast != null &&
+                                              p.ihsgChangePoint != null)
+                                          ? (p.ihsgLast! - p.ihsgChangePoint!)
+                                          : null,
+                                    ),
                                   ),
                                 ),
                               // else

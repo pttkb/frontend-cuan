@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cuan_app/data/model/chart_payload.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
@@ -19,6 +21,36 @@ class _FakeStocksService implements StocksService {
     if (failWith != null) throw failWith!;
     return ChartPayload(candles: List.of(bars));
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Setiap permintaan menunggu sampai dijawab manual (urutan jawaban bisa diacak).
+class _GatedStocksService implements StocksService {
+  final List<String> requests = <String>[];
+  final Map<String, Completer<ChartPayload>> _pending = <String, Completer<ChartPayload>>{};
+
+  @override
+  Future<ChartPayload> getIhsgChartWithIndicators({
+    String interval = '1d',
+    int limit = 60,
+  }) {
+    final String key = '$interval/$limit';
+    requests.add(key);
+    return (_pending[key] = Completer<ChartPayload>()).future;
+  }
+
+  /// Jawab permintaan [key] dengan satu bar ber-close [close].
+  void respond(String key, double close) => _pending.remove(key)!.complete(
+    ChartPayload(
+      candles: <Ohlc>[
+        Ohlc(time: DateTime.utc(2025, 12, 9, 3), open: close, high: close, low: close, close: close, volume: 1),
+      ],
+    ),
+  );
+
+  void fail(String key) => _pending.remove(key)!.completeError(Exception('timeout'));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -113,4 +145,78 @@ void main() {
       expect(svc.calls, after1 + 1);
     },
   );
+
+  group('ganti rentang chart', () {
+    // 1D = 1m/390, 1W = 1d/5, 1M = 1d/22 (lihat _indexCandleSpec)
+    late _GatedStocksService gated;
+    late StocksProvider q;
+
+    setUp(() {
+      gated = _GatedStocksService();
+      q = StocksProvider(gated, _FakeAuthService());
+    });
+
+    test('jawaban datang terbalik: yang tampil tetap rentang terakhir', () async {
+      final Future<void> d = q.fetchIndexCandles();
+      final Future<void> w = q.setIndexInterval('1W');
+      final Future<void> m = q.setIndexInterval('1M');
+      expect(gated.requests, <String>['1m/390', '1d/5', '1d/22']);
+
+      gated.respond('1d/22', 22);
+      await m;
+      expect(q.ihsgCandles.single.close, 22);
+      expect(q.loadingIndex, isFalse);
+
+      gated.respond('1m/390', 390);
+      gated.respond('1d/5', 5);
+      await Future.wait(<Future<void>>[d, w]);
+      expect(q.indexInterval, '1M');
+      expect(q.ihsgCandles.single.close, 22);
+      expect(q.ihsgChartPayload!.candles.single.close, 22);
+      expect(q.loadingIndex, isFalse);
+      expect(q.errIndex, isNull);
+    });
+
+    test('refresh diam-diam 1D yang selesai setelah ganti ke 1W dibuang', () async {
+      final Future<void> first = q.fetchIndexCandles();
+      gated.respond('1m/390', 390);
+      await first;
+
+      final Future<void> quiet = q.refreshIndexQuietly();
+      final Future<void> w = q.setIndexInterval('1W');
+      gated.respond('1d/5', 5);
+      await w;
+      gated.respond('1m/390', 391);
+      await quiet;
+      expect(q.indexInterval, '1W');
+      expect(q.ihsgCandles.single.close, 5);
+    });
+
+    test('ganti rentang gagal: chart kosong + pesan galat, tidak memutar terus', () async {
+      final Future<void> first = q.fetchIndexCandles();
+      gated.respond('1m/390', 390);
+      await first;
+
+      final Future<void> w = q.setIndexInterval('1W');
+      expect(q.loadingIndex, isTrue);
+      gated.fail('1d/5');
+      await w;
+      expect(q.ihsgCandles, isEmpty, reason: 'bar 1D tidak boleh tampil di bawah chip 1W');
+      expect(q.ihsgChartPayload, isNull);
+      expect(q.errIndex, isNotNull);
+      expect(q.loadingIndex, isFalse);
+    });
+
+    test('muat ulang rentang yang sama gagal: chart lama tetap + pesan galat', () async {
+      final Future<void> first = q.fetchIndexCandles();
+      gated.respond('1m/390', 390);
+      await first;
+
+      final Future<void> again = q.fetchIndexCandles(force: true);
+      gated.fail('1m/390');
+      await again;
+      expect(q.ihsgCandles.single.close, 390);
+      expect(q.errIndex, isNotNull);
+    });
+  });
 }
