@@ -48,7 +48,7 @@ class VblPlaylistVideoItem {
     required this.title,
     required this.duration,
     required this.sequence,
-    this.thumbnail, 
+    this.thumbnail,
   });
   factory VblPlaylistVideoItem.fromJson(Map<String, dynamic> j) =>
       VblPlaylistVideoItem(
@@ -172,11 +172,16 @@ class VblPlaylistProgress {
   final int completedVideos;
   final double overallPct;
 
+  /// Video yang sudah selesai ditonton (untuk centang per part). Backend lama
+  /// belum mengirimnya → kosong.
+  final Set<String> completedVideoIds;
+
   VblPlaylistProgress({
     required this.playlistId,
     required this.totalVideos,
     required this.completedVideos,
     required this.overallPct,
+    this.completedVideoIds = const {},
   });
 
   factory VblPlaylistProgress.fromJson(Map<String, dynamic> j) =>
@@ -185,5 +190,9 @@ class VblPlaylistProgress {
         totalVideos: (j['total_videos'] as num?)?.toInt() ?? 0,
         completedVideos: (j['completed_videos'] as num?)?.toInt() ?? 0,
         overallPct: (j['overall_pct'] as num?)?.toDouble() ?? 0,
+        completedVideoIds: {
+          for (final id in (j['completed_video_ids'] as List?) ?? const [])
+            id.toString(),
+        },
       );
 }
