@@ -146,7 +146,23 @@ void main() {
       await t.pump(const Duration(milliseconds: 600));
       expect(prefs.getString('chart.drawings.BBCA'), isNotNull);
       a.dispose();
-      a.restore(snap); // setelah dispose (mis. Urungkan di halaman lain): diam saja
+      a.restore(snap); // setelah dispose (mis. Urungkan di halaman lain): tidak error
+    });
+
+    testWidgets('Urungkan setelah halaman chart ditutup: gambar tetap kembali saat dibuka lagi',
+        (WidgetTester t) async {
+      final ChartDrawingsController a = await open(t, 'BBCA');
+      a.setHorizontalLines(<Map<String, dynamic>>[line]);
+      await t.pump(const Duration(milliseconds: 600));
+      final DrawingsSnapshot snap = a.clearAll();
+      a.dispose(); // keluar chart sebelum SnackBar hilang: kosong tersimpan
+      await t.pump();
+      a.restore(snap); // "Urungkan" ditekan di halaman sebelumnya
+      await t.pump();
+
+      final ChartDrawingsController b = await open(t, 'BBCA');
+      expect(b.horizontalLines, <Map<String, dynamic>>[line]);
+      b.dispose();
     });
 
     testWidgets('gambar baru sebelum data tersimpan selesai dimuat tidak tertimpa',

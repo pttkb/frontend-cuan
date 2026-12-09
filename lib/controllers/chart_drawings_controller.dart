@@ -176,9 +176,12 @@ class ChartDrawingsController extends ChangeNotifier {
   void _save() {
     _saveTimer?.cancel();
     _saveTimer = null;
+    _write(_snapshot);
+  }
+
+  void _write(DrawingsSnapshot snapshot) {
     final String? key = _storageKey;
     if (key == null) return;
-    final DrawingsSnapshot snapshot = _snapshot;
     SharedPreferences.getInstance().then((SharedPreferences prefs) {
       if (snapshot.isEmpty) {
         prefs.remove(key);
@@ -299,10 +302,13 @@ class ChartDrawingsController extends ChangeNotifier {
     return before;
   }
 
-  /// Kembalikan isi dari [clearAll]. Diam saja kalau controller sudah dibuang (halaman chart
-  /// ditutup sebelum "Urungkan" ditekan).
+  /// Kembalikan isi dari [clearAll]. Kalau controller sudah dibuang (halaman chart ditutup sebelum
+  /// "Urungkan" ditekan), isi langsung ditulis ke penyimpanan supaya kembali saat chart dibuka lagi.
   void restore(DrawingsSnapshot snapshot) {
-    if (_isDisposed) return;
+    if (_isDisposed) {
+      _write(snapshot);
+      return;
+    }
     _apply(snapshot);
     _changed();
     notifyListeners();
