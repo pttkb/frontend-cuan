@@ -7,6 +7,7 @@ import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/hero_cover.dart';
 import 'package:cuan_app/pages/screen/lessons_page.dart';
+import 'package:cuan_app/components/member_only_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -86,10 +87,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
         ),
       );
     } else if (d == null) {
-      body = const VideoDetailSkeleton(
-        key: ValueKey('loading'),
-        cover: false,
-      );
+      body = const VideoDetailSkeleton(key: ValueKey('loading'), cover: false);
     } else {
       body = _content(context, d, progress, completed);
     }
@@ -143,16 +141,23 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
                   start: .4,
                   end: .9,
                   offset: 12,
-                  child: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      height: 1.15,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const MemberOnlyBadge(margin: EdgeInsets.only(bottom: 8)),
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          height: 1.15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -192,165 +197,162 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
       key: const ValueKey('content'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-          // ================= Progress Row =================
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                Text(
-                  '${(progress * 100).round()}%',
-                  style: t.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: cs.onSurface,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    completed ? 'Completed' : 'In Progress',
-                    style: t.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 8,
-                      backgroundColor: cs.surfaceContainerHighest,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.primary.withOpacity(.12),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '#${parts.length} Part Video',
-                    style: t.textTheme.labelLarge?.copyWith(
-                      color: cs.primary,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Material(
-                  color: cs.surfaceContainerHighest,
-                  shape: const CircleBorder(),
-                  child: IconButton.filledTonal(
-                    onPressed: () {
-                      Navigator.pushNamed(
-                        context,
-                        AppRoutes.listVideo,
-                        arguments: {
-                          'lesson': widget.lesson,
-                          'playlistId': widget.playlistId,
-                        },
-                      );
-                    },
-                    icon: const Icon(Icons.list_alt),
-                    tooltip: 'List video',
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // ================= Description (dari API) =================
-          if (desc.isNotEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                'Description',
-                style: t.textTheme.titleMedium?.copyWith(
+        // ================= Progress Row =================
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Row(
+            children: [
+              Text(
+                '${(progress * 100).round()}%',
+                style: t.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w800,
                   color: cs.onSurface,
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                desc,
-                style: t.textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurface.withOpacity(.9),
-                  height: 1.35,
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  completed ? 'Completed' : 'In Progress',
+                  style: t.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 8,
+                    backgroundColor: cs.surfaceContainerHighest,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.primary.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '#${parts.length} Part Video',
+                  style: t.textTheme.labelLarge?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: cs.surfaceContainerHighest,
+                shape: const CircleBorder(),
+                child: IconButton.filledTonal(
+                  onPressed: () {
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.listVideo,
+                      arguments: {
+                        'lesson': widget.lesson,
+                        'playlistId': widget.playlistId,
+                      },
+                    );
+                  },
+                  icon: const Icon(Icons.list_alt),
+                  tooltip: 'List video',
+                ),
+              ),
+            ],
+          ),
+        ),
 
-          // ================= All Part (dari API) =================
+        // ================= Description (dari API) =================
+        if (desc.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              'All Part',
+              'Description',
               style: t.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: cs.onSurface,
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 280,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              itemCount: parts.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) {
-                final part = parts[i];
-                final cover = part.thumbnail ?? widget.lesson.cover;
-                final heroTag = heroCoverTag(
-                  'part',
-                  widget.playlistId,
-                  part.videoId,
-                );
-                return _PartCard(
-                  v: part,
-                  cover: cover,
-                  tag: widget.lesson.tag,
-                  heroTag: heroTag,
-                  // Thumbnail part terbang ke area pemutar di Lessons.
-                  onTap: () => pushHeroCover(
-                    context,
-                    (_) => LessonsPage(
-                      lesson: widget.lesson,
-                      part: part.sequence,
-                      playlistId: widget.playlistId,
-                      videoId: part.videoId,
-                      duration: Duration(seconds: part.duration),
-                      cover: cover,
-                      heroTag: heroTag,
-                    ),
-                    settings: const RouteSettings(name: AppRoutes.lessons),
-                  ),
-                );
-              },
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              desc,
+              style: t.textTheme.bodyMedium?.copyWith(
+                color: cs.onSurface.withOpacity(.9),
+                height: 1.35,
+              ),
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 18),
+        ],
+
+        // ================= All Part (dari API) =================
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            'All Part',
+            style: t.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: cs.onSurface,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 280,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            scrollDirection: Axis.horizontal,
+            itemCount: parts.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, i) {
+              final part = parts[i];
+              final cover = part.thumbnail ?? widget.lesson.cover;
+              final heroTag = heroCoverTag(
+                'part',
+                widget.playlistId,
+                part.videoId,
+              );
+              return _PartCard(
+                v: part,
+                cover: cover,
+                tag: widget.lesson.tag,
+                heroTag: heroTag,
+                // Thumbnail part terbang ke area pemutar di Lessons.
+                onTap: () => pushHeroCover(
+                  context,
+                  (_) => LessonsPage(
+                    lesson: widget.lesson,
+                    part: part.sequence,
+                    playlistId: widget.playlistId,
+                    videoId: part.videoId,
+                    duration: Duration(seconds: part.duration),
+                    cover: cover,
+                    heroTag: heroTag,
+                  ),
+                  settings: const RouteSettings(name: AppRoutes.lessons),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 28),
       ],
     );
   }

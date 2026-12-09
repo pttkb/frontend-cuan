@@ -10,6 +10,7 @@ import 'package:cuan_app/pages/screen/video_history_page.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/member_only_badge.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -257,10 +258,7 @@ class _ModulPageState extends State<ModulPage> {
             });
           }
           return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: CuanSpinner(),
-            ),
+            child: Padding(padding: EdgeInsets.all(12), child: CuanSpinner()),
           );
         }
         return _VblCard(item: results[i], section: 'search');
@@ -441,7 +439,10 @@ class _ModulPageState extends State<ModulPage> {
                   separatorBuilder: (_, __) => const SizedBox(width: 12),
                   itemBuilder: (_, i) => SizedBox(
                     width: cardWidth,
-                    child: _VblCard(item: fundamental[i], section: 'fundamental'),
+                    child: _VblCard(
+                      item: fundamental[i],
+                      section: 'fundamental',
+                    ),
                   ),
                 ),
               ),
@@ -600,6 +601,7 @@ class _HeroVbl extends StatelessWidget {
                   ),
                 ),
               ),
+              const Positioned(top: 12, right: 12, child: MemberOnlyBadge()),
               Positioned(
                 left: 14,
                 right: 14,
@@ -723,16 +725,23 @@ class _VblCard extends StatelessWidget {
                   left: 12,
                   right: 12,
                   bottom: 10,
-                  child: Text(
-                    item.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      height: 1.2,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // kartu sempit: badge di atas judul, bukan di samping chip kategori
+                      const MemberOnlyBadge(margin: EdgeInsets.only(bottom: 6)),
+                      Text(
+                        item.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          height: 1.2,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
