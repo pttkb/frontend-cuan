@@ -1,6 +1,8 @@
 class ApiPaths {
   static const login = '/auth/login';
   static const refresh = '/auth/refresh';
+  static const logout = '/auth/logout';
+  static const logoutAll = '/auth/logout-all';
   static const me = '/users/me';
   static const updateMe = '/users/me'; // PUT sama path /users/me
   // (opsional) watchlist:
@@ -8,7 +10,7 @@ class ApiPaths {
   static String deleteWatch(String ticker) => '/users/me/watchlist/$ticker';
   static const register = '/auth/register';
   static const authCheck = '/auth/check';
-  
+
   // contoh market:
   static const market = '/market'; // GET list
   static const marketTop = '/market/top';

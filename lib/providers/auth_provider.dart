@@ -97,6 +97,13 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Keluar dari semua perangkat. Galat dilempar (sesi di HP ini tetap ada).
+  Future<void> logoutAllDevices() async {
+    await _auth.logoutAll();
+    _me = null;
+    notifyListeners();
+  }
+
   /// Minta kode OTP: (challengeId, berlaku berapa detik, kode dev).
   /// Galat dilempar (mis. 429 "Tunggu 20 detik…") supaya halaman bisa
   /// menampilkan pesan backend dan menghitung mundur dari Retry-After.

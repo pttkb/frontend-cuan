@@ -46,7 +46,26 @@ class AuthService {
     return otp;
   }
 
-  Future<void> logout() async {
+  /// Keluar dari HP ini: sesi dicabut di server (refresh dan access token
+  /// langsung tidak berlaku), lalu token di HP dihapus. Server tidak bisa
+  /// dihubungi (offline, lambat) tidak menahan user: setelah [timeout]
+  /// token di HP tetap dihapus.
+  Future<void> logout({Duration timeout = const Duration(seconds: 4)}) async {
+    final refresh = await _storage.getRefresh();
+    if (refresh != null && refresh.isNotEmpty) {
+      try {
+        await _dio
+            .post(ApiPaths.logout, data: {'Refresh_token': refresh})
+            .timeout(timeout);
+      } catch (_) {}
+    }
+    await _storage.clear();
+  }
+
+  /// Keluar dari semua perangkat, termasuk HP ini. Gagal dilempar (token di
+  /// HP tidak dihapus), supaya user tahu perangkat lain belum keluar.
+  Future<void> logoutAll() async {
+    await _dio.post(ApiPaths.logoutAll);
     await _storage.clear();
   }
 

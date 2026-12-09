@@ -309,6 +309,16 @@ void main() {
       },
     );
 
+    test('logout tidak me-refresh lebih dulu (refresh token di body bisa jadi basi)', () async {
+      final old = jwt(DateTime.now().subtract(const Duration(minutes: 5)));
+      final t = setup(access: old);
+      await t.dio.post('/auth/logout', data: {'Refresh_token': 'r1'});
+      expect(t.refreshes, isEmpty);
+      // logout-all memakai access token: tetap diperbarui dulu
+      await t.dio.post('/auth/logout-all');
+      expect(t.refreshes, hasLength(1));
+    });
+
     test('jwtExpiry membaca exp; bukan JWT = null', () {
       final exp = DateTime.utc(2030, 1, 2, 3, 4, 5);
       expect(jwtExpiry(jwt(exp)), exp);

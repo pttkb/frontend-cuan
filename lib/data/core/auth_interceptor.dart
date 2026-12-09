@@ -29,7 +29,9 @@ class AuthInterceptor extends Interceptor {
       path.contains('/auth/refresh') ||
       path.contains('/auth/forgot-password') ||
       path.contains('/auth/reset-password') ||
-      path.contains('/auth/check');
+      path.contains('/auth/check') ||
+      // Logout membawa refresh token di body; refresh lebih dulu akan memutarnya.
+      path.endsWith('/auth/logout');
 
   @override
   Future<void> onRequest(

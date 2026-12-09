@@ -245,6 +245,16 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
 
+          enter(
+            'LogoutAll',
+            _SettingsItem(
+              label: 'Keluar dari semua perangkat',
+              destructive: true,
+              icon: Icons.phonelink_erase,
+              onTap: () => confirmLogoutAll(context),
+            ),
+          ),
+
           const SizedBox(height: 16),
 
           // ==== Footer ====
@@ -379,10 +389,14 @@ class _SettingsItem extends StatefulWidget {
 
   /// Aksi (Keluar), bukan pindah halaman: merah dan tanpa panah.
   final bool destructive;
+
+  /// Ikon kanan; bawaan panah (pindah halaman) atau ikon keluar (aksi).
+  final IconData? icon;
   const _SettingsItem({
     required this.label,
     this.onTap,
     this.destructive = false,
+    this.icon,
   });
 
   @override
@@ -418,7 +432,8 @@ class _SettingsItemState extends State<_SettingsItem> {
                 ),
               ),
               Icon(
-                widget.destructive ? Icons.logout : Icons.chevron_right,
+                widget.icon ??
+                    (widget.destructive ? Icons.logout : Icons.chevron_right),
                 color: widget.destructive
                     ? cs.error
                     : cs.onSurface.withValues(alpha: .5),
