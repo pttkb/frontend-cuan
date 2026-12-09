@@ -97,7 +97,7 @@ class AppRoutes {
       );
     },
 
-    help: (_) => HelpPage(),
+    help: (_) => const HelpPage(),
     settings: (_) => SettingsPage(),
     profile: (_) => ProfilePage(),
     aboutUs: (_) => const AboutUsPage(),

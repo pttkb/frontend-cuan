@@ -1,6 +1,7 @@
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/default_avatar.dart';
 import 'package:cuan_app/components/logout_sheet.dart';
+import 'package:cuan_app/pages/menu/terms_page.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
@@ -266,9 +267,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     spacing: 12,
                     children: [
                       TextButton(
-                        // Belum ada halaman terpisah: diarahkan ke Terms & Condition
-                        onPressed: () =>
-                            Navigator.pushNamed(context, AppRoutes.terms),
+                        onPressed: () => openLegal(context),
                         child: const Text('Terms of use'),
                       ),
                       Text(
@@ -278,9 +277,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       TextButton(
-                        // Belum ada halaman terpisah: diarahkan ke Terms & Condition
                         onPressed: () =>
-                            Navigator.pushNamed(context, AppRoutes.terms),
+                            openLegal(context, LegalSection.privacy),
                         child: const Text('Privacy policy'),
                       ),
                     ],

@@ -2,6 +2,7 @@ import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/pages/payments/payment_launcher_page.dart';
+import 'package:cuan_app/pages/menu/terms_page.dart';
 
 /// Halaman persetujuan (T&C) sebelum bayar.
 /// - `PremiumAgreementPage()`: membership -> lanjut ke QRIS membership, pop hasil bayar.
@@ -122,6 +123,22 @@ class _PremiumAgreementPageState extends State<PremiumAgreementPage> {
                         title: 'Persetujuan',
                         description:
                             'Dengan melanjutkan, Anda menyetujui ketentuan ${forJournal ? 'pembayaran' : 'membership'} yang berlaku di aplikasi ini.',
+                        // E7: "ketentuan yang berlaku" kini bisa dibaca.
+                        link: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(0, 40),
+                            ),
+                            onPressed: () => openLegal(context),
+                            icon: const Icon(
+                              Icons.description_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Baca Syarat & Ketentuan'),
+                          ),
+                        ),
                       ),
                     ),
 
@@ -164,7 +181,10 @@ class _InfoTile extends StatelessWidget {
   final String title;
   final String description;
 
-  const _InfoTile({required this.title, required this.description});
+  /// Tautan di bawah deskripsi (mis. ke Syarat & Ketentuan).
+  final Widget? link;
+
+  const _InfoTile({required this.title, required this.description, this.link});
 
   @override
   Widget build(BuildContext context) {
@@ -188,6 +208,7 @@ class _InfoTile extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(description, style: t.bodyMedium?.copyWith(height: 1.45)),
+          if (link != null) ...[const SizedBox(height: 4), link!],
         ],
       ),
     );

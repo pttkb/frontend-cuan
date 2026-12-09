@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
+import 'package:cuan_app/pages/menu/terms_page.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/validators.dart';
 import 'package:provider/provider.dart';
@@ -208,11 +209,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                 ),
                                 recognizer: TapGestureRecognizer()
                                   ..onTap = () {
-                                    // Dokumen /legal/terms sudah memuat Kebijakan Privasi juga
-                                    Navigator.pushNamed(
-                                      context,
-                                      AppRoutes.terms,
-                                    );
+                                    openLegal(context, LegalSection.privacy);
                                   },
                               ),
                               const TextSpan(text: ' dari Cuan.'),

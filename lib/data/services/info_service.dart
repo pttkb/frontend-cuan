@@ -7,16 +7,12 @@ class InfoService {
   InfoService(AuthInterceptor interceptor)
     : _dio = ApiClient.instance(interceptor);
 
-  /// Ambil Terms dalam bentuk JSON dari database
+  /// Syarat & Ketentuan, sudah digabung dengan Kebijakan Privasi oleh backend
+  /// (dipisah lagi di `TermsPage`).
   Future<Map<String, dynamic>> getTerms() async {
-    // Sesuaikan path endpoint dengan yang ada di FastAPI kamu
-    final res = await _dio.get('/legal/terms'); 
+    final res = await _dio.get('/legal/terms');
     return res.data as Map<String, dynamic>;
   }
-  // Future<Map<String, dynamic>> getPrivacy() async {
-  //   final res = await _dio.get('/legal/privacy'); 
-  //   return res.data as Map<String, dynamic>;
-  // }
 
   Future<Map<String, dynamic>> getFaq() async {
     final res = await _dio.get('/help');

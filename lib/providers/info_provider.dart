@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/data/response/about_response.dart';
 import 'package:cuan_app/data/response/faq_response.dart';
 import 'package:cuan_app/data/services/info_service.dart';
@@ -13,13 +14,6 @@ class InfoProvider extends ChangeNotifier {
   String? termsTitle;
   String? termsVersion;
   String? termsError;
-
-  // PRIVACY (Tambahan Baru)
-  bool loadingPrivacy = false;
-  String? privacyMd;
-  String? privacyTitle;
-  String? privacyVersion;
-  String? privacyError;
 
   // FAQ
   bool loadingFaq = false;
@@ -42,31 +36,16 @@ class InfoProvider extends ChangeNotifier {
       termsMd = data['content_md'];
       termsTitle = data['title'];
       termsVersion = data['version'];
-    } catch (_) {
-      termsError = 'Gagal memuat Syarat & Ketentuan';
+    } catch (e) {
+      termsError = friendlyError(
+        e,
+        fallback: 'Syarat & Ketentuan belum bisa dimuat.',
+      );
     } finally {
       loadingTerms = false;
       notifyListeners();
     }
   }
-
-  // Future<void> fetchPrivacy({bool force = false}) async {
-  //   if (privacyMd != null && !force) return;
-  //   loadingPrivacy = true;
-  //   privacyError = null;
-  //   notifyListeners();
-  //   try {
-  //     final data = await _svc.getPrivacy();
-  //     privacyMd = data['content_md'];
-  //     privacyTitle = data['title'];
-  //     privacyVersion = data['version'];
-  //   } catch (_) {
-  //     privacyError = 'Gagal memuat Kebijakan Privasi';
-  //   } finally {
-  //     loadingPrivacy = false;
-  //     notifyListeners();
-  //   }
-  // }
 
   Future<void> fetchFaq({bool force = false}) async {
     if (faq != null && !force) return;
@@ -75,8 +54,11 @@ class InfoProvider extends ChangeNotifier {
     notifyListeners();
     try {
       faq = FaqResponse.fromJson(await _svc.getFaq());
-    } catch (_) {
-      faqError = 'Gagal memuat FAQ';
+    } catch (e) {
+      faqError = friendlyError(
+        e,
+        fallback: 'Pertanyaan umum belum bisa dimuat.',
+      );
     } finally {
       loadingFaq = false;
       notifyListeners();
@@ -90,8 +72,11 @@ class InfoProvider extends ChangeNotifier {
     notifyListeners();
     try {
       about = AboutResponse.fromJson(await _svc.getAbout());
-    } catch (_) {
-      aboutError = 'Gagal memuat info aplikasi';
+    } catch (e) {
+      aboutError = friendlyError(
+        e,
+        fallback: 'Info aplikasi belum bisa dimuat.',
+      );
     } finally {
       loadingAbout = false;
       notifyListeners();

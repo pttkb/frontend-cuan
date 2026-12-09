@@ -4,6 +4,7 @@ import 'package:cuan_app/components/default_avatar.dart';
 import 'package:cuan_app/components/logout_sheet.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/stagger_in.dart';
+import 'package:cuan_app/components/state_views.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/response/me_response.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
@@ -63,7 +64,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
     final Widget body;
     if (me == null && _error != null) {
-      body = _ErrorState(message: _error!, onRetry: _load);
+      body = ErrorState(
+        title: 'Profil belum bisa dimuat',
+        message: _error!,
+        onRetry: _load,
+      );
     } else if (me == null) {
       body = const ProfileSkeleton();
     } else {
@@ -323,46 +328,6 @@ class _InfoRow extends StatelessWidget {
                 ),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorState extends StatelessWidget {
-  const _ErrorState({required this.message, required this.onRetry});
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_off_outlined,
-              size: 48,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Profil belum bisa dimuat',
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 20),
-            AppButton(label: 'Coba lagi', expand: false, onPressed: onRetry),
           ],
         ),
       ),
