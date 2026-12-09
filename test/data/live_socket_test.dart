@@ -1,0 +1,169 @@
+import 'package:cuan_app/data/services/live_socket.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_web_socket.dart';
+
+void main() {
+  final Uri uri = Uri.parse('ws://tes/ws/prices?symbols=BBCA');
+
+  Future<void> wait(WidgetTester tester, int seconds) =>
+      tester.pump(Duration(seconds: seconds));
+
+  testWidgets('tersambung, meneruskan pesan JSON map, mengabaikan teks rusak',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    final List<Map<String, dynamic>> got = <Map<String, dynamic>>[];
+    socket.messages.listen(got.add);
+
+    expect(socket.status.value, LiveStatus.connecting);
+    expect(connect.sockets.single.uri, uri);
+    connect.last.accept();
+    await tester.pump();
+    expect(socket.status.value, LiveStatus.connected);
+
+    connect.last.serverSend('{"type":"tick","data":{}}');
+    connect.last.serverSend('bukan json');
+    connect.last.serverSend('[1,2]');
+    await tester.pump();
+    expect(got, <Map<String, dynamic>>[
+      <String, dynamic>{'type': 'tick', 'data': <String, dynamic>{}},
+    ]);
+
+    // Tanpa `await sub.cancel()`: di testWidgets itu membuat tes menggantung setelah selesai.
+    socket.close();
+  });
+
+  testWidgets('putus: jeda 1, 2, 4, 8, 16, 30, 30 detik; kembali 1 detik '
+      'setelah pesan pertama', (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    connect.last.accept();
+    await tester.pump();
+
+    connect.last.serverClose();
+    await tester.pump();
+    expect(socket.status.value, LiveStatus.retrying);
+
+    for (final int delay in <int>[1, 2, 4, 8, 16, 30, 30]) {
+      final int before = connect.sockets.length;
+      await wait(tester, delay - 1);
+      expect(connect.sockets.length, before, reason: 'belum lewat $delay s');
+      await wait(tester, 1);
+      expect(connect.sockets.length, before + 1, reason: 'jeda $delay s');
+      connect.last.failConnect();
+      await tester.pump();
+    }
+
+    // Tersambung dan menerima pesan -> putus berikutnya kembali 1 detik
+    await wait(tester, 30);
+    connect.last.accept();
+    connect.last.serverSend('{"type":"tick"}');
+    await tester.pump();
+    connect.last.serverClose();
+    await tester.pump();
+    final int before = connect.sockets.length;
+    await wait(tester, 1);
+    expect(connect.sockets.length, before + 1);
+
+    socket.close();
+  });
+
+  testWidgets('server menerima lalu langsung menutup: jeda tetap naik',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    for (final int delay in <int>[1, 2, 4, 8]) {
+      connect.last.accept();
+      await tester.pump();
+      connect.last.serverClose();
+      await tester.pump();
+      final int before = connect.sockets.length;
+      await wait(tester, delay - 1);
+      expect(connect.sockets.length, before, reason: 'belum lewat $delay s');
+      await wait(tester, 1);
+      expect(connect.sockets.length, before + 1, reason: 'jeda $delay s');
+    }
+    socket.close();
+  });
+
+  testWidgets('offline hanya setelah 5 detik tidak tersambung',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    connect.last.accept();
+    await tester.pump();
+
+    connect.last.serverClose();
+    await tester.pump();
+    await wait(tester, 4);
+    expect(socket.status.value, LiveStatus.retrying);
+    await wait(tester, 1);
+    expect(socket.status.value, LiveStatus.offline);
+
+    await wait(tester, 30);
+    connect.last.accept();
+    await tester.pump();
+    expect(socket.status.value, LiveStatus.connected);
+    socket.close();
+  });
+
+  testWidgets('tidak pernah tersambung 5 detik -> offline',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    await wait(tester, 4);
+    expect(socket.status.value, LiveStatus.connecting);
+    await wait(tester, 1);
+    expect(socket.status.value, LiveStatus.offline);
+    socket.close();
+  });
+
+  testWidgets('background menutup koneksi; kembali langsung menyambung',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    connect.last.accept();
+    await tester.pump();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(connect.last.closedByClient, isTrue);
+    await wait(tester, 120);
+    expect(connect.sockets.length, 1, reason: 'tidak menyambung di background');
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(connect.sockets.length, 2, reason: 'langsung menyambung, tanpa jeda');
+    await wait(tester, 4);
+    expect(socket.status.value, isNot(LiveStatus.offline));
+    await wait(tester, 1);
+    expect(socket.status.value, LiveStatus.offline);
+    connect.last.accept();
+    await tester.pump();
+    expect(socket.status.value, LiveStatus.connected);
+    socket.close();
+  });
+
+  testWidgets('close: tidak menyambung ulang dan stream selesai',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+    bool done = false;
+    socket.messages.listen((_) {}, onDone: () => done = true);
+    connect.last.accept();
+    await tester.pump();
+
+    socket.close();
+    await tester.pump();
+    expect(connect.last.closedByClient, isTrue);
+    expect(done, isTrue);
+    await wait(tester, 60);
+    expect(connect.sockets.length, 1);
+  });
+}
