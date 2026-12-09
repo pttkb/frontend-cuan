@@ -6,6 +6,7 @@ import 'package:cuan_app/pages/menu/terms_page.dart';
 import 'package:cuan_app/providers/info_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -19,7 +20,7 @@ Isi syarat.
 
 ## KEBIJAKAN PRIVASI
 ### Pasal 1 Data yang Kami Kumpulkan
-Isi privasi.''';
+Isi privasi. Hubungi [situs kami](https://contoh.id).''';
 
 class _FakeSvc implements InfoService {
   Map<String, dynamic> terms = {
@@ -129,6 +130,30 @@ void main() {
       await _frames(t, 600);
       expect(find.textContaining('Isi privasi'), findsOneWidget);
       expect(find.textContaining('Isi syarat'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('tautan di dokumen bisa diketuk', (t) async {
+      final opened = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/url_launcher'),
+        (call) async {
+          final args = call.arguments as Map?;
+          opened.add('${call.method} ${args?['url']}');
+          return true;
+        },
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/url_launcher'),
+          null,
+        ),
+      );
+      await _open(t, _FakeSvc(), AppRoutes.terms, args: LegalSection.privacy);
+      await _frames(t, 600);
+      await t.tapOnText(find.textRange.ofSubstring('situs kami'));
+      await _frames(t, 300);
+      expect(opened.where((e) => e.contains('https://contoh.id')), isNotEmpty);
       await t.pumpWidget(const SizedBox());
     });
 

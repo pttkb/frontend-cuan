@@ -25,7 +25,6 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  bool _loading = false;
   String? _error;
 
   @override
@@ -37,16 +36,16 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _error = null); // kembali ke kerangka saat Coba lagi
     final err = await context.read<AuthProvider>().refreshMe();
     if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _error = err;
-    });
+    setState(() => _error = err);
+  }
+
+  /// Tarik untuk memuat ulang. Data lama tetap tampil; kalau gagal, beri tahu.
+  Future<void> _refresh() async {
+    final err = await context.read<AuthProvider>().refreshMe();
+    if (err != null && mounted) showRefreshFailed(context, err);
   }
 
   Future<void> _edit() async {
@@ -72,10 +71,7 @@ class _ProfilePageState extends State<ProfilePage> {
     } else if (me == null) {
       body = const ProfileSkeleton();
     } else {
-      body = CuanRefresh(
-        onRefresh: () => context.read<AuthProvider>().refreshMe(),
-        child: _content(context, me),
-      );
+      body = CuanRefresh(onRefresh: _refresh, child: _content(context, me));
     }
 
     return Scaffold(
@@ -85,7 +81,10 @@ class _ProfilePageState extends State<ProfilePage> {
             ? Duration.zero
             : const Duration(milliseconds: 260),
         child: KeyedSubtree(
-          key: ValueKey(me == null ? (_loading ? 'load' : 'err') : 'data'),
+          // Kunci mengikuti yang tampil: kerangka tidak memudar ke kerangka.
+          key: ValueKey(
+            me != null ? 'data' : (_error != null ? 'err' : 'load'),
+          ),
           child: body,
         ),
       ),

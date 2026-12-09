@@ -121,32 +121,41 @@ class _Doc extends StatelessWidget {
     final t = Theme.of(context);
     final cs = t.colorScheme;
     return CuanRefresh(
-      onRefresh: () => context.read<InfoProvider>().fetchTerms(force: true),
-      child: Markdown(
-        data: md,
-        selectable: true,
-        physics: const AlwaysScrollableScrollPhysics(),
-        onTapLink: (_, href, _) => openLink(context, href),
-        padding: EdgeInsets.fromLTRB(
-          20,
-          16,
-          20,
-          32 + MediaQuery.paddingOf(context).bottom,
-        ),
-        styleSheet: MarkdownStyleSheet.fromTheme(t).copyWith(
-          h2: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-          h2Padding: const EdgeInsets.only(top: 8),
-          h3: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-          h3Padding: const EdgeInsets.only(top: 12),
-          p: t.textTheme.bodyMedium?.copyWith(height: 1.55),
-          listBullet: t.textTheme.bodyMedium?.copyWith(height: 1.55),
-          a: TextStyle(
-            color: cs.primary,
-            decoration: TextDecoration.underline,
-            decorationColor: cs.primary,
+      onRefresh: () async {
+        final p = context.read<InfoProvider>();
+        await p.fetchTerms(force: true);
+        if (p.termsError != null && context.mounted) {
+          showRefreshFailed(context, p.termsError!);
+        }
+      },
+      // Teks bisa dipilih lewat SelectionArea, bukan `selectable: true`:
+      // dengan `selectable`, tautan di dokumen tidak bisa diketuk.
+      child: SelectionArea(
+        child: Markdown(
+          data: md,
+          physics: const AlwaysScrollableScrollPhysics(),
+          onTapLink: (_, href, _) => openLink(context, href),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            32 + MediaQuery.paddingOf(context).bottom,
           ),
-          horizontalRuleDecoration: BoxDecoration(
-            border: Border(top: BorderSide(color: cs.outlineVariant)),
+          styleSheet: MarkdownStyleSheet.fromTheme(t).copyWith(
+            h2: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            h2Padding: const EdgeInsets.only(top: 8),
+            h3: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            h3Padding: const EdgeInsets.only(top: 12),
+            p: t.textTheme.bodyMedium?.copyWith(height: 1.55),
+            listBullet: t.textTheme.bodyMedium?.copyWith(height: 1.55),
+            a: TextStyle(
+              color: cs.primary,
+              decoration: TextDecoration.underline,
+              decorationColor: cs.primary,
+            ),
+            horizontalRuleDecoration: BoxDecoration(
+              border: Border(top: BorderSide(color: cs.outlineVariant)),
+            ),
           ),
         ),
       ),

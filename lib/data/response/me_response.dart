@@ -35,6 +35,27 @@ class MeResponse {
     this.packageCode,
   });
 
+  /// Salinan dengan sebagian field diganti (null = tetap).
+  MeResponse copyWith({
+    String? name,
+    String? birthPlace,
+    String? birthDate,
+    String? domicile,
+    String? phone,
+  }) => MeResponse(
+    name: name ?? this.name,
+    username: username,
+    birthPlace: birthPlace ?? this.birthPlace,
+    birthDate: birthDate ?? this.birthDate,
+    domicile: domicile ?? this.domicile,
+    email: email,
+    phone: phone ?? this.phone,
+    role: role,
+    isMember: isMember,
+    memberUntil: memberUntil,
+    packageCode: packageCode,
+  );
+
   factory MeResponse.fromJson(Map<String, dynamic> json) =>
       _$MeResponseFromJson(json);
   Map<String, dynamic> toJson() => _$MeResponseToJson(this);

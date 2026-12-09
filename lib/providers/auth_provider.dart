@@ -239,9 +239,19 @@ class AuthProvider extends ChangeNotifier {
         return friendlyError(e, fallback: 'Gagal menyimpan profil.');
       }
       try {
-        // Sudah tersimpan; profil terbaru diambil kalau bisa (gagal = tetap sukses).
+        // Sudah tersimpan; profil terbaru diambil dari server.
         _me = await _users.me();
-      } catch (_) {}
+      } catch (_) {
+        // Tersimpan tapi belum bisa dimuat ulang: pasang perubahan yang
+        // dikirim, supaya Profil tidak menampilkan data lama.
+        _me = _me?.copyWith(
+          name: req.name,
+          birthPlace: req.birthPlace,
+          birthDate: req.birthDate,
+          domicile: req.domicile,
+          phone: req.phone,
+        );
+      }
       return null;
     } finally {
       _loading = false;

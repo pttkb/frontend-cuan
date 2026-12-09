@@ -6,6 +6,7 @@ import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/users_service.dart';
 import 'package:cuan_app/pages/menu/edit_profile_page.dart';
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/pages/menu/profile_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
@@ -154,6 +155,35 @@ void main() {
       expect(find.byIcon(Icons.edit), findsNothing); // pensil palsu di avatar
     });
 
+    testWidgets('pertama dibuka: satu kerangka, tidak berkedip', (t) async {
+      await _open(t, loadFirst: false);
+      // _open sudah memompa 600 ms; buka ulang dan lihat frame awal.
+      final env = _Env();
+      await t.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: env.auth),
+            ChangeNotifierProvider<QrisProvider>.value(value: env.qris),
+          ],
+          child: MaterialApp(theme: AppTheme.light, home: const ProfilePage()),
+        ),
+      );
+      for (var i = 0; i < 4; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        expect(find.byType(ProfileSkeleton).evaluate().length, lessThan(2));
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('tarik-refresh gagal: data lama tetap, ada pesan', (t) async {
+      final env = await _open(t);
+      env.server.failGet = true;
+      await t.fling(find.byType(ListView), const Offset(0, 500), 1500);
+      await _frames(t, 1500);
+      expect(find.textContaining('Gagal memperbarui'), findsOneWidget);
+      expect(find.text('0812-3456-7890'), findsOneWidget);
+    });
+
     testWidgets('gagal memuat: pesan + Coba lagi, lalu berhasil', (t) async {
       final env = _Env();
       env.server.failGet = true;
@@ -197,6 +227,34 @@ void main() {
       expect(env.storage.refresh, isNull);
       expect(env.qris.resetCalled, isTrue);
     });
+
+    testWidgets('Batal ditekan dua kali sekaligus: Profil tetap terbuka', (
+      t,
+    ) async {
+      final env = await _open(t);
+      await t.tap(find.text('Keluar'));
+      await _frames(t, 500);
+      // Dua tap dalam frame yang sama (sebelum lembar sempat menutup).
+      await t.tap(find.text('Batal'));
+      await t.tap(find.text('Batal'));
+      await _frames(t, 600);
+      expect(find.byType(ProfilePage), findsOneWidget);
+      expect(env.storage.refresh, 'r1');
+    });
+
+    testWidgets('Keluar ditekan dua kali sekaligus: tetap ke halaman awal', (
+      t,
+    ) async {
+      final env = await _open(t);
+      await t.tap(find.text('Keluar'));
+      await _frames(t, 500);
+      await t.tap(find.text('Keluar').last);
+      await t.tap(find.text('Keluar').last);
+      await _frames(t, 900);
+      expect(find.text('LAUNCH'), findsOneWidget);
+      expect(env.storage.refresh, isNull);
+      expect(env.qris.resetCalled, isTrue);
+    });
   });
 
   group('Ubah Profil', () {
@@ -228,6 +286,20 @@ void main() {
       });
       expect(find.byType(ProfilePage), findsOneWidget);
       expect(find.text('Profil tersimpan.'), findsOneWidget);
+      expect(find.text('Jakarta'), findsOneWidget);
+    });
+
+    testWidgets('tersimpan tapi profil gagal dimuat ulang: tetap terbarui', (
+      t,
+    ) async {
+      final env = await _open(t);
+      await _openEdit(t);
+      env.server.failGet = true; // PUT berhasil, GET /users/me gagal
+      await t.enterText(_field('Domisili'), 'Jakarta');
+      await _frames(t, 100);
+      await t.tap(find.text('Simpan'));
+      await _frames(t, 900);
+      expect(find.byType(ProfilePage), findsOneWidget);
       expect(find.text('Jakarta'), findsOneWidget);
     });
 

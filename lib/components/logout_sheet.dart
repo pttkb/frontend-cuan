@@ -10,23 +10,39 @@ import 'package:provider/provider.dart';
 /// Kalau user setuju: sesi dihapus, sisa invoice QRIS dikosongkan, lalu
 /// kembali ke halaman awal dengan riwayat halaman dibersihkan.
 Future<void> confirmLogout(BuildContext context) async {
+  // Diambil sebelum menunggu: tetap bisa dipakai walau halaman pemanggil
+  // sudah tertutup saat logout selesai.
+  final navigator = Navigator.of(context);
+  final auth = context.read<AuthProvider>();
+  final qris = context.read<QrisProvider>();
   final ok = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
     builder: (_) => const _LogoutSheet(),
   );
-  if (ok != true || !context.mounted) return;
+  if (ok != true) return;
 
-  await context.read<AuthProvider>().logout();
-  if (!context.mounted) return;
-  context.read<QrisProvider>().reset();
-  Navigator.of(
-    context,
-  ).pushNamedAndRemoveUntil(AppRoutes.launch, (route) => false);
+  await auth.logout();
+  qris.reset();
+  navigator.pushNamedAndRemoveUntil(AppRoutes.launch, (route) => false);
 }
 
-class _LogoutSheet extends StatelessWidget {
+class _LogoutSheet extends StatefulWidget {
   const _LogoutSheet();
+
+  @override
+  State<_LogoutSheet> createState() => _LogoutSheetState();
+}
+
+class _LogoutSheetState extends State<_LogoutSheet> {
+  bool _closed = false;
+
+  /// Tutup sekali saja, walau tombol tersentuh dua kali.
+  void _close(bool keluar) {
+    if (_closed) return;
+    _closed = true;
+    Navigator.pop(context, keluar);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,13 +85,13 @@ class _LogoutSheet extends StatelessWidget {
             AppButton.destructive(
               label: 'Keluar',
               height: 50,
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () => _close(true),
             ),
             const SizedBox(height: 12),
             AppButton.secondary(
               label: 'Batal',
               height: 50,
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => _close(false),
             ),
           ],
         ),

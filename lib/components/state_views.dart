@@ -1,6 +1,14 @@
 import 'package:cuan_app/components/app_button.dart';
 import 'package:flutter/material.dart';
 
+/// Tarik-untuk-memuat-ulang gagal sementara data lama masih tampil:
+/// beri tahu lewat SnackBar supaya data lama tidak dikira terbaru.
+void showRefreshFailed(BuildContext context, String message) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text('Gagal memperbarui. $message')));
+}
+
 /// Gagal memuat: ikon, judul, pesan, dan tombol "Coba lagi".
 ///
 /// Dibungkus scroll supaya tetap bisa ditarik untuk memuat ulang

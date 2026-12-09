@@ -29,12 +29,17 @@ class _HelpPageState extends State<HelpPage> {
     });
   }
 
-  Future<void> _refresh() {
+  Future<void> _refresh() async {
     final p = context.read<InfoProvider>();
-    return Future.wait([
+    final hadFaq = p.faq != null;
+    await Future.wait([
       p.fetchFaq(force: true),
       if (p.about == null) p.fetchAbout(force: true),
     ]);
+    // Daftar lama masih tampil: beri tahu kalau gagal diperbarui.
+    if (hadFaq && p.faqError != null && mounted) {
+      showRefreshFailed(context, p.faqError!);
+    }
   }
 
   @override

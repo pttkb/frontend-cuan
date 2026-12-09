@@ -28,6 +28,15 @@ class _AboutUsPageState extends State<AboutUsPage> {
     });
   }
 
+  Future<void> _refresh() async {
+    final p = context.read<InfoProvider>();
+    final hadData = p.about != null;
+    await p.fetchAbout(force: true);
+    if (hadData && p.aboutError != null && mounted) {
+      showRefreshFailed(context, p.aboutError!);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.watch<InfoProvider>();
@@ -54,7 +63,7 @@ class _AboutUsPageState extends State<AboutUsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Tentang Cuan')),
       body: CuanRefresh(
-        onRefresh: () => p.fetchAbout(force: true),
+        onRefresh: _refresh,
         child: AnimatedSwitcher(
           duration: reduce ? Duration.zero : const Duration(milliseconds: 260),
           child: KeyedSubtree(key: ValueKey(key), child: body),

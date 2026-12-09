@@ -25,8 +25,27 @@ class InfoProvider extends ChangeNotifier {
   AboutResponse? about;
   String? aboutError;
 
-  Future<void> fetchTerms({bool force = false}) async {
-    if (termsMd != null && !force) return;
+  // Permintaan yang sedang berjalan. Pemanggil berikutnya (mis. halaman
+  // dibuka lagi saat masih memuat) ikut menunggu yang ini, tidak mengirim
+  // permintaan kedua.
+  Future<void>? _termsJob, _faqJob, _aboutJob;
+
+  Future<void> fetchTerms({bool force = false}) {
+    if (termsMd != null && !force) return Future.value();
+    return _termsJob ??= _loadTerms().whenComplete(() => _termsJob = null);
+  }
+
+  Future<void> fetchFaq({bool force = false}) {
+    if (faq != null && !force) return Future.value();
+    return _faqJob ??= _loadFaq().whenComplete(() => _faqJob = null);
+  }
+
+  Future<void> fetchAbout({bool force = false}) {
+    if (about != null && !force) return Future.value();
+    return _aboutJob ??= _loadAbout().whenComplete(() => _aboutJob = null);
+  }
+
+  Future<void> _loadTerms() async {
     loadingTerms = true;
     termsError = null;
     notifyListeners();
@@ -47,8 +66,7 @@ class InfoProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> fetchFaq({bool force = false}) async {
-    if (faq != null && !force) return;
+  Future<void> _loadFaq() async {
     loadingFaq = true;
     faqError = null;
     notifyListeners();
@@ -65,8 +83,7 @@ class InfoProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> fetchAbout({bool force = false}) async {
-    if (about != null && !force) return;
+  Future<void> _loadAbout() async {
     loadingAbout = true;
     aboutError = null;
     notifyListeners();
