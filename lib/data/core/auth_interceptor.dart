@@ -1,3 +1,4 @@
+import 'package:cuan_app/data/core/jwt.dart';
 import 'package:cuan_app/data/core/token_refresher.dart';
 import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:dio/dio.dart';
@@ -35,11 +36,43 @@ class AuthInterceptor extends Interceptor {
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    final access = await storage.getAccess();
+    var access = await storage.getAccess();
+    if (access != null &&
+        access.isNotEmpty &&
+        access != _ignoreExpiryFor &&
+        !_skipRefresh(options.path) &&
+        jwtExpiresSoon(access)) {
+      access = await _refreshBeforeSend(access);
+    }
     if (access != null && access.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $access';
     }
     handler.next(options);
+  }
+
+  /// Token baru yang menurut jam HP pun sudah kedaluwarsa (jam HP tidak
+  /// cocok dengan server): jangan di-refresh lagi tiap request.
+  String? _ignoreExpiryFor;
+
+  /// Access token kedaluwarsa diperbarui SEBELUM dikirim.
+  ///
+  /// Endpoint publik yang menyesuaikan isi untuk user login (mis. daftar dan
+  /// detail journal) tidak membalas 401 untuk token kedaluwarsa: backend
+  /// diam-diam menganggap user tamu. Tanpa ini member melihat journal premium
+  /// terkunci dan tombol "Beli Journal Ini" setelah token berumur 1 jam.
+  Future<String?> _refreshBeforeSend(String expired) async {
+    final refresh = await storage.getRefresh();
+    if (refresh == null || refresh.isEmpty) return expired;
+    try {
+      final fresh = await onRefresh(refresh);
+      if (fresh != null && fresh.isNotEmpty) {
+        if (jwtExpiresSoon(fresh)) _ignoreExpiryFor = fresh;
+        return fresh;
+      }
+    } catch (_) {}
+    // Gagal (jaringan, atau refresh ditolak dan sesi dihapus): pakai apa
+    // yang ada di storage sekarang.
+    return storage.getAccess();
   }
 
   @override

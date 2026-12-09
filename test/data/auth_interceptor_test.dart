@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cuan_app/data/core/auth_interceptor.dart';
+import 'package:cuan_app/data/core/jwt.dart';
 import 'package:cuan_app/data/core/token_refresher.dart';
 import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:dio/dio.dart';
@@ -227,5 +228,92 @@ void main() {
 
     await expectLater(dio.get('/users/me'), throwsA(isA<DioException>()));
     expect(refreshCount, 1);
+  });
+
+  group('token kedaluwarsa diperbarui sebelum dikirim (endpoint publik)', () {
+    String jwt(DateTime exp) {
+      String part(Object o) =>
+          base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
+      return '${part({'alg': 'HS256'})}.'
+          '${part({'exp': exp.millisecondsSinceEpoch ~/ 1000})}.sig';
+    }
+
+    /// Server seperti /journals: selalu 200, mencatat token yang dipakai.
+    ({Dio dio, _FakeStorage storage, List<String?> seen, List<int> refreshes})
+    setup({required String access, String refreshReply = 'new'}) {
+      final storage = _FakeStorage(access: access, refresh: 'r1');
+      final seen = <String?>[];
+      final refreshes = <int>[];
+      _Reply server(RequestOptions o) {
+        if (o.path == '/auth/refresh') {
+          refreshes.add(1);
+          return (
+            status: 200,
+            body: {'Access_token': refreshReply, 'expires_in': 3600},
+          );
+        }
+        seen.add(o.headers['Authorization'] as String?);
+        return _ok;
+      }
+
+      final refreshDio = Dio(BaseOptions(baseUrl: 'http://test'))
+        ..httpClientAdapter = _Adapter(server);
+      final dio = Dio(BaseOptions(baseUrl: 'http://test'))
+        ..httpClientAdapter = _Adapter(server);
+      final interceptor = AuthInterceptor(
+        storage: storage,
+        onRefresh: (_) => TokenRefresher.refresh(storage, client: refreshDio),
+      );
+      dio.interceptors.add(interceptor);
+      interceptor.attach(dio);
+      return (dio: dio, storage: storage, seen: seen, refreshes: refreshes);
+    }
+
+    test(
+      'kedaluwarsa: refresh dulu, request langsung pakai token baru',
+      () async {
+        final old = jwt(DateTime.now().subtract(const Duration(minutes: 5)));
+        final t = setup(access: old);
+        await t.dio.get('/journals');
+        expect(t.refreshes, hasLength(1));
+        expect(t.seen, ['Bearer new']);
+        expect(t.storage.access, 'new');
+      },
+    );
+
+    test('masih berlaku: tidak refresh', () async {
+      final ok = jwt(DateTime.now().add(const Duration(minutes: 30)));
+      final t = setup(access: ok);
+      await t.dio.get('/journals');
+      expect(t.refreshes, isEmpty);
+      expect(t.seen, ['Bearer $ok']);
+    });
+
+    test('beberapa request bersamaan: satu refresh', () async {
+      final old = jwt(DateTime.now().subtract(const Duration(minutes: 5)));
+      final t = setup(access: old);
+      await Future.wait([t.dio.get('/a'), t.dio.get('/b'), t.dio.get('/c')]);
+      expect(t.refreshes, hasLength(1));
+      expect(t.seen, everyElement('Bearer new'));
+    });
+
+    test(
+      'jam HP tidak cocok: token baru pun tampak kedaluwarsa, tidak refresh terus',
+      () async {
+        final past = DateTime.now().subtract(const Duration(minutes: 5));
+        final t = setup(access: jwt(past), refreshReply: jwt(past));
+        await t.dio.get('/a');
+        await t.dio.get('/b');
+        await t.dio.get('/c');
+        expect(t.refreshes, hasLength(1));
+      },
+    );
+
+    test('jwtExpiry membaca exp; bukan JWT = null', () {
+      final exp = DateTime.utc(2030, 1, 2, 3, 4, 5);
+      expect(jwtExpiry(jwt(exp)), exp);
+      expect(jwtExpiry('old'), isNull);
+      expect(jwtExpiry('a.b.c'), isNull);
+    });
   });
 }
