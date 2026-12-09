@@ -2,6 +2,7 @@ import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/styles/app_theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -98,6 +99,50 @@ void main() {
     });
   });
 
+  group('stockForSubmit (tombol cari di keyboard)', () {
+    test('kode persis -> dibuka', () {
+      expect(
+        stockForSubmit(searchStocks(_all, 'bbca'), 'bbca')?.ticker,
+        'BBCA',
+      );
+    });
+    test('hasil tinggal satu -> dibuka', () {
+      expect(
+        stockForSubmit(searchStocks(_all, 'gojek'), 'gojek')?.ticker,
+        'GOTO',
+      );
+    });
+    test('banyak hasil -> tidak membuka apa pun', () {
+      expect(stockForSubmit(searchStocks(_all, 'bank'), 'bank'), isNull);
+      expect(stockForSubmit(_all, ''), isNull);
+    });
+  });
+
+  testWidgets('iOS: geser dari tepi kiri menutup Pencarian', (t) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await _open(t);
+    await t.tap(find.text('CARI'));
+    await _frames(t, 900);
+    expect(find.byType(TextField), findsOneWidget);
+
+    final g = await t.startGesture(const Offset(5, 450));
+    for (var i = 0; i < 20; i++) {
+      await g.moveBy(const Offset(18, 0));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await g.up();
+    await _frames(t, 900);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('CARI'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('searchRoute tetap MaterialPageRoute (gesture kembali bawaan)', () {
+    expect(searchRoute(), isA<MaterialPageRoute<dynamic>>());
+  });
+
   testWidgets('halaman memudar masuk, lalu hasil muncul bertahap', (t) async {
     await _open(t);
     await t.tap(find.text('CARI'));
@@ -126,11 +171,12 @@ void main() {
 
     await t.enterText(find.byType(TextField), 'bb');
     await _frames(t, 600);
-    final tiles = t
-        .widgetList<ListTile>(find.byType(ListTile))
-        .map((e) => (e.title as dynamic).text as String)
-        .toList();
-    expect(tiles, ['BBCA', 'BBRI', 'AABB']);
+    // Urutan dari posisi di layar (baris teks berwarna = Text.rich).
+    double y(String code) =>
+        t.getTopLeft(find.text(code, findRichText: true)).dy;
+    expect(y('BBCA'), lessThan(y('BBRI')));
+    expect(y('BBRI'), lessThan(y('AABB')));
+    expect(find.text('GOTO', findRichText: true), findsNothing);
     expect(find.byTooltip('Hapus'), findsOneWidget);
 
     await t.enterText(find.byType(TextField), 'zzz');

@@ -6,6 +6,7 @@ import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/components/state_views.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -28,14 +29,44 @@ Future<T?> pushStockFromSearch<T>(
   );
 }
 
-/// Rute halaman pencarian: memudar sambil turun sedikit (260 ms), kembali
-/// lebih cepat (200 ms). "Kurangi animasi" di HP → langsung tampil.
-Route<T> searchRoute<T>({bool backToHome = false}) => PageRouteBuilder<T>(
-  settings: const RouteSettings(name: 'search'),
-  transitionDuration: const Duration(milliseconds: 260),
-  reverseTransitionDuration: const Duration(milliseconds: 200),
-  pageBuilder: (_, _, _) => MarketSearchPage(backToHome: backToHome),
-  transitionsBuilder: (context, animation, _, child) {
+/// Rute halaman pencarian. Android: memudar sambil turun sedikit (260 ms),
+/// kembali lebih cepat (200 ms). iOS/macOS: transisi bawaan, supaya geser
+/// dari tepi kiri untuk kembali tetap jalan. "Kurangi animasi" → langsung.
+Route<T> searchRoute<T>({bool backToHome = false}) =>
+    _SearchRoute<T>(builder: (_) => MarketSearchPage(backToHome: backToHome));
+
+class _SearchRoute<T> extends MaterialPageRoute<T> {
+  _SearchRoute({required super.builder})
+    : super(settings: const RouteSettings(name: 'search'));
+
+  static bool _cupertino(TargetPlatform p) =>
+      p == TargetPlatform.iOS || p == TargetPlatform.macOS;
+
+  @override
+  Duration get transitionDuration => _cupertino(defaultTargetPlatform)
+      ? super.transitionDuration
+      : const Duration(milliseconds: 260);
+
+  @override
+  Duration get reverseTransitionDuration => _cupertino(defaultTargetPlatform)
+      ? super.reverseTransitionDuration
+      : const Duration(milliseconds: 200);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (_cupertino(Theme.of(context).platform)) {
+      return super.buildTransitions(
+        context,
+        animation,
+        secondaryAnimation,
+        child,
+      );
+    }
     if (MediaQuery.disableAnimationsOf(context)) return child;
     return FadeTransition(
       opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
@@ -49,8 +80,18 @@ Route<T> searchRoute<T>({bool backToHome = false}) => PageRouteBuilder<T>(
         child: child,
       ),
     );
-  },
-);
+  }
+}
+
+/// Saham yang dibuka saat tombol cari di keyboard ditekan: hanya kalau
+/// kodenya persis sama atau hasilnya tinggal satu. Selain itu null (keyboard
+/// cukup ditutup, user memilih sendiri dari daftar).
+StockListItem? stockForSubmit(List<StockListItem> results, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty || results.isEmpty) return null;
+  if (results.first.ticker.toLowerCase() == q) return results.first;
+  return results.length == 1 ? results.first : null;
+}
 
 /// Saring dan urutkan hasil: kode persis, kode berawalan, nama berawalan
 /// (atau salah satu katanya), lalu sisanya yang memuat kata kunci. Di dalam
@@ -68,8 +109,8 @@ List<StockListItem> searchStocks(List<StockListItem> all, String query) {
       score = 0;
     } else if (code.startsWith(q)) {
       score = 1;
-    } else if (name.startsWith(q) ||
-        name.split(RegExp(r'\s+')).any((w) => w.startsWith(q))) {
+    } else if (name.startsWith(q) || name.contains(' $q')) {
+      // Berawalan di salah satu kata nama perusahaan.
       score = 2;
     } else if (code.contains(q)) {
       score = 3;
@@ -225,11 +266,11 @@ class _MarketSearchPageState extends State<MarketSearchPage> {
             autocorrect: false,
             textCapitalization: TextCapitalization.characters,
             textInputAction: TextInputAction.search,
-            // Enter/tombol cari di keyboard: buka hasil teratas.
+            // Tombol cari di keyboard: buka saham hanya kalau kodenya persis
+            // atau hasilnya tinggal satu; selain itu keyboard saja ditutup.
             onSubmitted: (_) {
-              if (_query.isNotEmpty && _results.isNotEmpty) {
-                _open(_results.first);
-              }
+              final s = stockForSubmit(_results, _query);
+              if (s != null) _open(s);
             },
             style: t.titleMedium?.copyWith(fontWeight: FontWeight.w600),
             decoration: InputDecoration(
@@ -352,10 +393,13 @@ class _Highlighted extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final at = query.isEmpty
-        ? -1
-        : text.toLowerCase().indexOf(query.toLowerCase());
-    if (at < 0) {
+    // Dicocokkan langsung di teks asli (tanpa toLowerCase), supaya posisi
+    // potongan tetap benar untuk huruf yang panjangnya berubah saat diubah
+    // ke huruf kecil (mis. "İ").
+    final m = query.isEmpty
+        ? null
+        : RegExp(RegExp.escape(query), caseSensitive: false).firstMatch(text);
+    if (m == null) {
       return Text(
         text,
         maxLines: 1,
@@ -363,7 +407,8 @@ class _Highlighted extends StatelessWidget {
         style: style,
       );
     }
-    final end = at + query.length;
+    final at = m.start;
+    final end = m.end;
     return Text.rich(
       TextSpan(
         children: [
