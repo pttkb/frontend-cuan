@@ -52,6 +52,10 @@ class AuthService {
   /// token di HP tetap dihapus.
   Future<void> logout({Duration timeout = const Duration(seconds: 4)}) async {
     final refresh = await _storage.getRefresh();
+    // Hapus dulu, baru beri tahu server: request lain yang masih berjalan
+    // tidak lagi me-refresh sesi yang sedang dicabut (dan tidak memunculkan
+    // pesan "sesi berakhir" sesudah user sendiri menekan Keluar).
+    await _storage.clear();
     if (refresh != null && refresh.isNotEmpty) {
       try {
         await _dio
@@ -59,7 +63,6 @@ class AuthService {
             .timeout(timeout);
       } catch (_) {}
     }
-    await _storage.clear();
   }
 
   /// Keluar dari semua perangkat, termasuk HP ini. Gagal dilempar (token di
@@ -146,9 +149,12 @@ extension OtpEndpoints on AuthService {
   }) async {
     // Contoh: POST /auth/otp/verify { "challenge_id": "...", "code": "123456" }
     // Balasan: TokenPairResponse (Access_token, Refresh_token, expires_in)
+    // device_id: batas perangkat per akun; HP yang sama login lagi tidak
+    // dihitung perangkat baru.
+    final deviceId = await _storage.deviceId();
     final res = await _dio.post(
       '/auth/otp/verify',
-      data: {'challenge_id': challengeId, 'code': code},
+      data: {'challenge_id': challengeId, 'code': code, 'device_id': ?deviceId},
     );
     final tp = TokenPairResponse.fromJson(res.data);
     await _storage.saveTokens(access: tp.accessToken, refresh: tp.refreshToken);

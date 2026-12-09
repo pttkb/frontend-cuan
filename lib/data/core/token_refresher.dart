@@ -1,5 +1,6 @@
 import 'package:cuan_app/config/api_paths.dart';
 import 'package:cuan_app/config/app_config.dart';
+import 'package:cuan_app/data/core/session_events.dart';
 import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:cuan_app/data/response/refresh_response.dart';
 import 'package:dio/dio.dart';
@@ -20,14 +21,18 @@ class TokenRefresher {
   /// sinyal jelek.
   /// Kalau selama menunggu balasan sesinya sudah berganti (logout / login ulang), hasilnya dibuang.
   static Future<String?> refresh(TokenStorage storage, {Dio? client}) {
-    return _inFlight ??= _run(storage, client).whenComplete(() => _inFlight = null);
+    return _inFlight ??= _run(
+      storage,
+      client,
+    ).whenComplete(() => _inFlight = null);
   }
 
   static Future<String?> _run(TokenStorage storage, Dio? client) async {
     final refreshToken = await storage.getRefresh();
     if (refreshToken == null || refreshToken.isEmpty) return null;
 
-    final dio = client ??
+    final dio =
+        client ??
         Dio(
           BaseOptions(
             baseUrl: AppConfig.baseUrl,
@@ -57,6 +62,12 @@ class TokenRefresher {
       if ((code == 400 || code == 401 || code == 403) &&
           await storage.getRefresh() == refreshToken) {
         await storage.clear();
+        final reason = e.response?.headers.value('x-session-ended');
+        // "logout"/"relogin": sesi ini sendiri yang keluar atau login ulang,
+        // bukan dikeluarkan pihak lain; tidak perlu pesan.
+        if (reason != 'logout' && reason != 'relogin') {
+          SessionEvents.emit(SessionEnded(reason));
+        }
       }
       return null;
     } catch (_) {

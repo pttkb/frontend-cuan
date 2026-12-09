@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/session_ended_listener.dart';
 import 'package:cuan_app/data/core/auth_interceptor.dart';
 import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
@@ -161,12 +162,16 @@ class MyApp extends StatelessWidget {
       locale: const Locale('id'),
       supportedLocales: const [Locale('id')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      navigatorKey: appNavigatorKey,
       initialRoute: AppRoutes.splash,
       routes: AppRoutes.pages, // settings route bisa const SettingsPage()
       // Ikon status bar untuk halaman tanpa AppBar; AppBar memakai tema sendiri.
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: AppTheme.overlayFor(Theme.of(context).brightness),
-        child: child ?? const SizedBox.shrink(),
+      // Sesi dicabut server (mis. masuk di perangkat lain): pesan + ke Masuk.
+      builder: (context, child) => SessionEndedListener(
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppTheme.overlayFor(Theme.of(context).brightness),
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }

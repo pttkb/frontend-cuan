@@ -39,6 +39,9 @@ class _FakeStorage extends TokenStorage {
 
   @override
   Future<void> clear() async => access = refresh = null;
+
+  @override
+  Future<String?> deviceId() async => 'device-uji-0123456789';
 }
 
 typedef _Reply = ({int status, Object? body, Map<String, String>? headers});
@@ -305,6 +308,7 @@ void main() {
       expect(env.server.body('/auth/otp/verify'), {
         'challenge_id': 'ch1',
         'code': '222222',
+        'device_id': 'device-uji-0123456789',
       });
       expect(find.text('WELCOME'), findsOneWidget);
       expect(env.storage.refresh, 'r');

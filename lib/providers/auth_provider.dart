@@ -97,6 +97,14 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Server mencabut sesi ini (mis. akun masuk di perangkat lain); token di
+  /// HP sudah dihapus oleh TokenRefresher.
+  void sessionEnded() {
+    if (_me == null) return;
+    _me = null;
+    notifyListeners();
+  }
+
   /// Keluar dari semua perangkat. Galat dilempar (sesi di HP ini tetap ada).
   Future<void> logoutAllDevices() async {
     await _auth.logoutAll();
