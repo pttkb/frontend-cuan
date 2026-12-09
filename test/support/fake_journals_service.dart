@@ -40,8 +40,9 @@ JournalListItem journal(
 class FakeJournalsService implements JournalsService {
   final calls = <ListCall>[];
 
-  /// Kalau diisi, `list` langsung dijawab dengan hasil fungsi ini.
-  JournalListResponse Function(ListCall call)? autoReply;
+  /// Kalau diisi, `list` langsung dijawab dengan hasil fungsi ini
+  /// (hasil `null` = dibiarkan menunggu [reply]/[fail]).
+  JournalListResponse? Function(ListCall call)? autoReply;
 
   @override
   Future<JournalListResponse> list({
@@ -61,8 +62,8 @@ class FakeJournalsService implements JournalsService {
       paid: paid,
     );
     calls.add(c);
-    final auto = autoReply;
-    if (auto != null) c.completer.complete(auto(c));
+    final auto = autoReply?.call(c);
+    if (auto != null) c.completer.complete(auto);
     return c.completer.future;
   }
 
@@ -74,7 +75,13 @@ class FakeJournalsService implements JournalsService {
 
   @override
   Future<JournalDetailResponse> detail(String journalId) async =>
-      throw JournalPaywalled('Pratinjau');
+      JournalDetailResponse.fromJson({
+        'journal_id': journalId,
+        'title': 'Journal $journalId',
+        'published_at': '2026-12-01T09:00:00Z',
+        'content_md': 'Isi journal.',
+        'is_paid': false,
+      });
 
   @override
   Future<JournalPreviewResponse> preview(String journalId) =>

@@ -25,8 +25,6 @@ class ResearchContentPage extends StatefulWidget {
   const ResearchContentPage({
     super.key,
     required this.item,
-    required this.index, // 1-based
-    required this.total,
     this.content, // boleh diisi kalau sudah ada dari caller
     this.isSubscriber = false, // fallback hint; final akses tetap dari API
     this.previewRatio = 0.35, // 35% terlihat
@@ -34,8 +32,6 @@ class ResearchContentPage extends StatefulWidget {
   });
 
   final ResearchItem item;
-  final int index;
-  final int total;
   final String? content;
   final bool isSubscriber;
   final double previewRatio;
@@ -316,15 +312,8 @@ class _ResearchContentPageState extends State<ResearchContentPage> {
     return Scaffold(
       appBar: AppBar(
         leading: const BackButton(),
-        title: Text('${widget.index} of ${widget.total}'),
+        title: Text(widget.item.category),
         centerTitle: true,
-        actions: [
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.search),
-            tooltip: 'Search',
-          ),
-        ],
       ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(

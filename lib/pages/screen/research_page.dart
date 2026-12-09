@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:cuan_app/utils/wib_time.dart';
 import 'package:cuan_app/utils/currency.dart';
+import 'package:cuan_app/pages/screen/journal_list_page.dart';
 import 'package:cuan_app/pages/screen/research_content_page.dart';
+import 'package:cuan_app/providers/journal_feed.dart';
 import 'package:cuan_app/providers/journals_provider.dart';
+import 'package:cuan_app/data/services/journals_service.dart';
+import 'package:cuan_app/components/journal_list_tile.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/hero_cover.dart';
 import 'package:flutter/material.dart';
@@ -23,30 +29,14 @@ class _ResearchPageState extends State<ResearchPage> {
   final _searchCtrl = TextEditingController();
   _TabCat _tab = _TabCat.all;
 
-  // ganti ini sesuai status user sebenarnya (atau ambil dari provider kalau ada)
-  final bool _isSubscriber = false;
-
-  // simple bookmark storage by journalId
-  final Map<String, bool> _bookmarks = {};
-
-  static String _mon(int m) => const [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ][m - 1];
+  /// Hasil cari dari server (selama kolom cari berisi).
+  late final JournalFeed _search;
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
+    _search = JournalFeed(context.read<JournalsService>());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<JournalsProvider>().fetchList(); // default: all, latest
     });
@@ -54,66 +44,88 @@ class _ResearchPageState extends State<ResearchPage> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
+
+  String get _filterParam => switch (_tab) {
+    _TabCat.all => 'all',
+    _TabCat.research => 'research',
+    _TabCat.knowledges => 'knowledge',
+  };
+
+  String get _keyword => _searchCtrl.text.trim();
+
+  void _runSearch() {
+    _debounce?.cancel();
+    if (_keyword.isEmpty) {
+      _search.clear();
+    } else {
+      _search.load(JournalQuery(filter: _filterParam, search: _keyword));
+    }
+  }
+
+  void _onSearchChanged(String _) {
+    _debounce?.cancel();
+    if (_keyword.isEmpty) {
+      _search
+          .clear(); // langsung kembali ke tiga baris; hasil yang masih dimuat dibuang
+    } else {
+      _debounce = Timer(const Duration(milliseconds: 400), _runSearch);
+    }
+    setState(() {});
+  }
+
+  void _setTab(_TabCat tab) {
+    if (_tab == tab) return;
+    setState(() => _tab = tab);
+    if (_keyword.isNotEmpty) _runSearch();
+  }
+
+  Future<void> _seeAll(String title, {bool? paid}) => Navigator.of(context)
+      .push(
+        MaterialPageRoute<void>(
+          builder: (_) => JournalListPage(
+            title: title,
+            query: JournalQuery(filter: _filterParam, paid: paid),
+          ),
+        ),
+      )
+      // kembali dari daftar (mungkin habis beli journal): perbarui status kunci
+      .then((_) {
+        if (mounted) context.read<JournalsProvider>().fetchList();
+      });
 
   /// Map data API (JournalListItem) -> UI card (ResearchItem) + apply filter
   List<ResearchItem> _filteredItems(
     List<JournalListItem> src, {
     bool? premium, // true=premium only, false=free only, null=all
   }) {
-    final q = _searchCtrl.text.trim().toLowerCase();
-
-    final mapped = src.map((j) {
-      final cat = j.type == 'research' ? 'Research' : 'Knowledges';
-      return ResearchItem(
-        id: j.journalId,
-        title: j.title,
-        cover:
-            j.thumbnailUrl ??
-            'https://images.unsplash.com/photo-1559526324-593bc073d938?q=80&w=1600&auto=format&fit=crop',
-        category: cat,
-        publishedAt: j.publishedAt,
-        isPremium: j.isPaid,
-        priceIdr: j.priceIdr,
-        hasAccess: j.hasAccess,
-        isBookmarked: _bookmarks[j.journalId] ?? false,
-      );
-    }).toList();
-
-    return mapped.where((e) {
+    return src.map(ResearchItem.fromJournal).where((e) {
       final okTab = switch (_tab) {
         _TabCat.all => true,
         _TabCat.research => e.category == 'Research',
         _TabCat.knowledges => e.category == 'Knowledges',
       };
       final okPrem = premium == null ? true : (e.isPremium == premium);
-      final okQ =
-          q.isEmpty ||
-          e.title.toLowerCase().contains(q) ||
-          e.category.toLowerCase().contains(q);
-      return okTab && okPrem && okQ;
+      return okTab && okPrem;
     }).toList();
   }
 
-  Future<void> _openContent(
-    ResearchItem item, {
-    required int total,
-    required String section,
-  }) async {
-    Widget page(_) => ResearchContentPage(
-      item: item,
-      index: 1,
-      total: total,
-      // hint awal saja; status akses final tetap dari API detail
-      isSubscriber: !item.isLocked,
-      heroTag: heroCoverTag('journal', section, item.id),
+  Future<void> _openContent(ResearchItem item, {String? section}) async {
+    await openJournalContent(
+      context,
+      item,
+      heroTag: section == null
+          ? null
+          : heroCoverTag('journal', section, item.id),
     );
-    await pushHeroCover(context, page);
     // Balik dari konten (mungkin habis beli journal / jadi member): refresh status kunci di list
     if (!mounted) return;
     context.read<JournalsProvider>().fetchList();
+    if (_search.query != null) _search.reload();
   }
 
   @override
@@ -166,7 +178,8 @@ class _ResearchPageState extends State<ResearchPage> {
           // Search
           TextField(
             controller: _searchCtrl,
-            onChanged: (_) => setState(() {}),
+            onChanged: _onSearchChanged,
+            textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               hintText: 'Search Here',
               prefixIcon: const Icon(Icons.search),
@@ -199,98 +212,68 @@ class _ResearchPageState extends State<ResearchPage> {
               _TabChip(
                 label: 'All',
                 selected: _tab == _TabCat.all,
-                onTap: () => setState(() => _tab = _TabCat.all),
+                onTap: () => _setTab(_TabCat.all),
               ),
               const SizedBox(width: 18),
               _TabChip(
                 label: 'Research',
                 selected: _tab == _TabCat.research,
-                onTap: () => setState(() => _tab = _TabCat.research),
+                onTap: () => _setTab(_TabCat.research),
               ),
               const SizedBox(width: 18),
               _TabChip(
                 label: 'Knowledges',
                 selected: _tab == _TabCat.knowledges,
-                onTap: () => setState(() => _tab = _TabCat.knowledges),
+                onTap: () => _setTab(_TabCat.knowledges),
               ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // All Classes
-          const _SectionTitle('All Classes'),
-          const SizedBox(height: 8),
-          _HList(
-            section: 'all',
-            items: all,
-            isSubscriber: _isSubscriber,
-            onToggleBookmark: (item) => setState(() {
-              final now = !(_bookmarks[item.id] ?? false);
-              _bookmarks[item.id] = now;
-            }),
-            onOpen: (item) async {
-              // === HOOK DETAIL/PREVIEW DARI PROVIDER ===
-              // Kalau sudah implement JournalsProvider.detail/preview:
-              // try {
-              //   final detail = await context.read<JournalsProvider>().fetchDetail(item.id);
-              //   if (!context.mounted) return;
-              //   Navigator.of(context).push(MaterialPageRoute(
-              //     builder: (_) => ResearchContentPage(
-              //       item: item,
-              //       index: 1,
-              //       total: 1,
-              //       isSubscriber: true,
-              //       content: detail.contentMd,
-              //     ),
-              //   ));
-              // } on JournalPaywalled catch (e) {
-              //   if (!context.mounted) return;
-              //   Navigator.of(context).push(MaterialPageRoute(
-              //     builder: (_) => ResearchContentPage(
-              //       item: item,
-              //       index: 1, total: 1,
-              //       isSubscriber: false,
-              //       content: e.preview,
-              //     ),
-              //   ));
-              // }
-              _openContent(item, total: all.length, section: 'all');
-            },
-          ),
-          const SizedBox(height: 18),
+          if (_keyword.isNotEmpty)
+            _SearchResults(feed: _search, onOpen: (item) => _openContent(item))
+          else ...[
+            // All Classes
+            _SectionTitle(
+              'All Classes',
+              seeAllKey: const ValueKey('see-all-all'),
+              onSeeAll: () => _seeAll('All Classes'),
+            ),
+            const SizedBox(height: 8),
+            _HList(
+              section: 'all',
+              items: all,
+              onOpen: (item) => _openContent(item, section: 'all'),
+            ),
+            const SizedBox(height: 18),
 
-          // Free
-          const _SectionTitle('Free'),
-          const SizedBox(height: 8),
-          _HList(
-            section: 'free',
-            items: free,
-            isSubscriber: _isSubscriber,
-            onToggleBookmark: (item) => setState(() {
-              final now = !(_bookmarks[item.id] ?? false);
-              _bookmarks[item.id] = now;
-            }),
-            onOpen: (item) {
-              _openContent(item, total: free.length, section: 'free');
-            },
-          ),
-          const SizedBox(height: 18),
+            // Free
+            _SectionTitle(
+              'Free',
+              seeAllKey: const ValueKey('see-all-free'),
+              onSeeAll: () => _seeAll('Free', paid: false),
+            ),
+            const SizedBox(height: 8),
+            _HList(
+              section: 'free',
+              items: free,
+              onOpen: (item) => _openContent(item, section: 'free'),
+            ),
+            const SizedBox(height: 18),
 
-          // Premium
-          const _SectionTitle('Premium'),
-          const SizedBox(height: 8),
-          _HList(
-            section: 'premium',
-            items: premium,
-            isSubscriber: _isSubscriber,
-            onToggleBookmark: (item) => setState(() {
-              final now = !(_bookmarks[item.id] ?? false);
-              _bookmarks[item.id] = now;
-            }),
-            onOpen: (item) {
-              _openContent(item, total: premium.length, section: 'premium');
-            },
-          ),
+            // Premium
+            _SectionTitle(
+              'Premium',
+              seeAllKey: const ValueKey('see-all-premium'),
+              onSeeAll: () => _seeAll('Premium', paid: true),
+            ),
+            const SizedBox(height: 8),
+            _HList(
+              section: 'premium',
+              items: premium,
+              onOpen: (item) => _openContent(item, section: 'premium'),
+            ),
+          ],
 
           const SizedBox(height: 16),
         ],
@@ -309,15 +292,11 @@ class _HList extends StatelessWidget {
   const _HList({
     required this.section,
     required this.items,
-    required this.onToggleBookmark,
-    required this.isSubscriber,
     required this.onOpen,
   });
 
   final String section; // bagian dari tag hero, unik per daftar
   final List<ResearchItem> items;
-  final ValueChanged<ResearchItem> onToggleBookmark;
-  final bool isSubscriber;
   final ValueChanged<ResearchItem> onOpen;
 
   @override
@@ -347,7 +326,6 @@ class _HList extends StatelessWidget {
             item: items[i],
             heroTag: heroCoverTag('journal', section, items[i].id),
             caption: items[i].category,
-            onBookmark: () => onToggleBookmark(items[i]),
             onTap: () => onOpen(items[i]),
           ),
         ),
@@ -359,7 +337,6 @@ class _HList extends StatelessWidget {
 class _ResearchCard extends StatelessWidget {
   const _ResearchCard({
     required this.item,
-    required this.onBookmark,
     required this.onTap,
     required this.caption,
     required this.heroTag,
@@ -367,19 +344,8 @@ class _ResearchCard extends StatelessWidget {
 
   final ResearchItem item;
   final String heroTag;
-  final VoidCallback onBookmark;
   final VoidCallback onTap;
   final String caption;
-
-  // Tanggal & jam terbit dalam WIB, mis. "Oct 14, 10:00 WIB"
-  String _meta(DateTime publishedAt) {
-    final dt = toWib(publishedAt);
-    final mon = _ResearchPageState._mon(dt.month);
-    final d = dt.day.toString().padLeft(2, '0');
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    return '$mon $d, $hh:$mm WIB';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -414,12 +380,12 @@ class _ResearchCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: Row(
-                    children: [
-                      if (item.isPremium)
+                if (item.isPremium)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: Row(
+                      children: [
                         Container(
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: .35),
@@ -437,28 +403,9 @@ class _ResearchCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                      const SizedBox(width: 6),
-                      Material(
-                        color: Colors.black.withValues(alpha: .35),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: onBookmark,
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Icon(
-                              item.isBookmarked
-                                  ? Icons.bookmark
-                                  : Icons.bookmark_border,
-                              size: 18,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
                 Positioned(
                   left: 12,
                   right: 12,
@@ -491,7 +438,7 @@ class _ResearchCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        _meta(item.publishedAt),
+                        journalMeta(item.publishedAt),
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: .85),
                           fontSize: 10,
@@ -571,14 +518,16 @@ class _TabChip extends StatelessWidget {
 }
 
 class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
+  const _SectionTitle(this.text, {this.onSeeAll, this.seeAllKey});
   final String text;
+  final VoidCallback? onSeeAll;
+  final Key? seeAllKey;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final cs = t.colorScheme;
-    return Text(
+    final title = Text(
       text,
       style: t.textTheme.titleSmall?.copyWith(
         fontWeight: FontWeight.w800,
@@ -586,7 +535,37 @@ class _SectionTitle extends StatelessWidget {
         height: 1.1,
       ),
     );
+    if (onSeeAll == null) return title;
+    return Row(
+      children: [
+        Expanded(child: title),
+        TextButton(
+          key: seeAllKey,
+          onPressed: onSeeAll,
+          child: const Text('Lihat semua'),
+        ),
+      ],
+    );
   }
+}
+
+/// Hasil cari dari server: daftar ke bawah + "Muat lebih banyak".
+class _SearchResults extends StatelessWidget {
+  const _SearchResults({required this.feed, required this.onOpen});
+  final JournalFeed feed;
+  final ValueChanged<ResearchItem> onOpen;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: feed,
+    builder: (context, _) => JournalFeedList(
+      feed: feed,
+      shrinkWrap: true,
+      onOpen: onOpen,
+      emptyTitle: 'Tidak ditemukan',
+      emptyMessage: 'Coba kata kunci lain atau pilih tab lain.',
+    ),
+  );
 }
 
 /* ======================= MODEL (UI) ======================= */
@@ -601,8 +580,21 @@ class ResearchItem {
     required this.isPremium,
     this.priceIdr,
     this.hasAccess = true,
-    this.isBookmarked = false,
   });
+
+  /// Data API → kartu/baris journal.
+  factory ResearchItem.fromJournal(JournalListItem j) => ResearchItem(
+    id: j.journalId,
+    title: j.title,
+    cover:
+        j.thumbnailUrl ??
+        'https://images.unsplash.com/photo-1559526324-593bc073d938?q=80&w=1600&auto=format&fit=crop',
+    category: j.type == 'research' ? 'Research' : 'Knowledges',
+    publishedAt: j.publishedAt,
+    isPremium: j.isPaid,
+    priceIdr: j.priceIdr,
+    hasAccess: j.hasAccess,
+  );
 
   String id;
   String title;
@@ -612,8 +604,46 @@ class ResearchItem {
   bool isPremium;
   int? priceIdr; // harga unlock (premium); null = free / belum diatur admin
   bool hasAccess; // free, member, atau sudah dibeli
-  bool isBookmarked;
 
   /// Premium yang belum kebuka buat user ini
   bool get isLocked => isPremium && !hasAccess;
 }
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// Tanggal & jam terbit dalam WIB, mis. "Oct 14, 10:00 WIB".
+String journalMeta(DateTime publishedAt) {
+  final dt = toWib(publishedAt);
+  final d = dt.day.toString().padLeft(2, '0');
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  return '${_months[dt.month - 1]} $d, $hh:$mm WIB';
+}
+
+/// Buka isi journal. [heroTag] diisi bila dibuka dari kartu (cover terbang).
+Future<void> openJournalContent(
+  BuildContext context,
+  ResearchItem item, {
+  String? heroTag,
+}) => pushHeroCover<void>(
+  context,
+  (_) => ResearchContentPage(
+    item: item,
+    // hint awal saja; status akses final tetap dari API detail
+    isSubscriber: !item.isLocked,
+    heroTag: heroTag,
+  ),
+);
