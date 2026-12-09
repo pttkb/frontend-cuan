@@ -1,3 +1,4 @@
+import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/controllers/chart_payload_cache.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
@@ -7,18 +8,18 @@ import 'package:cuan_app/data/model/chart_timeframe.dart';
 import 'package:cuan_app/pages/screen/home_page.dart' show Ohlc;
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
-import 'package:flutter/material.dart';
+import 'package:cuan_app/data/services/live_socket.dart';
+import 'package:cuan_app/utils/price_freshness.dart';
+import 'package:flutter/foundation.dart';
 import 'dart:async';
-import 'package:cuan_app/data/services/live_prices_ws.dart';
 
 class StocksProvider extends ChangeNotifier {
   final StocksService _svc;
   final AuthService _auth;
-  StocksProvider(this._svc, this._auth);
+  StocksProvider(this._svc, this._auth, {LiveSocketFactory? openSocket})
+    : _openSocket = openSocket ?? ((Uri uri) => LiveSocket(uri));
 
-  LivePricesWS? _ws;
-  StreamSubscription? _wsSub;
-  bool _wsRunning = false;
+  final LiveSocketFactory _openSocket;
   // List<StockListItem> _items = [];
   // bool _loading = false;
   // String? _error;
@@ -287,6 +288,7 @@ class StocksProvider extends ChangeNotifier {
       loadingWatch = false;
       notifyListeners();
     }
+    _syncWatchSocket();
   }
 
   Future<void> fetchGainers({bool force = false}) async {
@@ -566,6 +568,7 @@ class StocksProvider extends ChangeNotifier {
     // optimistik: hapus lokal jika ada
     watchlist = (watchlist ?? [])..removeWhere((e) => e.ticker == ticker);
     notifyListeners();
+    _syncWatchSocket();
   }
 
   Future<void> toggleWatchlist(
@@ -599,6 +602,15 @@ class StocksProvider extends ChangeNotifier {
     final logo = row['logo_url']?.toString();
 
     final old = list[i];
+    final logoChanged = logo != null && logo.isNotEmpty && logo != old.logoUrl;
+    // Harga sama (mis. pesan pertama setelah menyambung ulang): jangan ganti objeknya, supaya
+    // tidak ada rebuild/kedip palsu.
+    if ((last == null || last == old.lastPrice) &&
+        (chg == null || chg == old.changePoint) &&
+        (pct == null || pct == old.changePct) &&
+        !logoChanged) {
+      return false;
+    }
     list[i] = old.copyWith(
       lastPrice: last,
       changePoint: chg,
@@ -609,82 +621,93 @@ class StocksProvider extends ChangeNotifier {
     return true;
   }
 
-  void startLivePrices({
-    required String wsBaseUrl,
-    required List<String> symbols,
-  }) {
-    if (_wsRunning) return;
+  // ==================== HARGA LIVE (WebSocket) ====================
+  // Provider memegang sendiri langganannya: Home hanya menyatakan live diinginkan atau tidak.
+  // Kumpulan ticker Watchlist berubah (tambah/hapus/muat ulang) -> langganan ikut diperbarui.
 
-    final syms = symbols
-        .map((e) => e.trim().toUpperCase())
-        .where((e) => e.isNotEmpty)
-        .toSet()
-        .toList();
+  bool _watchLiveWanted = false;
+  LiveSocket? _watchSocket;
+  StreamSubscription<Map<String, dynamic>>? _watchSub;
+  Set<String> _watchSymbols = const <String>{};
+  final Map<String, PriceStamp> _watchStamps = <String, PriceStamp>{};
 
-    if (syms.isEmpty) return;
+  LiveStatus get watchStatus =>
+      _watchSocket?.status.value ?? LiveStatus.connecting;
 
-    _wsRunning = true;
-    final uri = Uri.parse('$wsBaseUrl/ws/prices?symbols=${syms.join(",")}');
+  /// Cap kesegaran untuk seluruh Watchlist (lihat [watchlistStamp]); null = belum ada data.
+  PriceStamp? watchlistStampNow(DateTime nowUtc) => watchlistStamp(<PriceStamp>[
+    for (final StockListItem s in watchlist ?? const <StockListItem>[])
+      if (_watchStamps[s.ticker.toUpperCase()] case final PriceStamp stamp) stamp,
+  ], nowUtc);
 
-    _ws = LivePricesWS()..connect(uri);
-
-    _wsSub = _ws!.stream.listen((msg) {
-      final type = msg['type'];
-
-      if (type == 'error') {
-        // ignore: avoid_print
-        print('WS ERROR: ${msg['message']}');
-        return;
-      }
-      if (type != 'tick') return;
-      // if (msg['type'] != 'tick') return;
-
-      final data = msg['data'];
-      if (data is! Map) return;
-
-      bool changed = false;
-
-      for (final entry in data.entries) {
-        final v = entry.value;
-        if (v is! Map) continue;
-
-        final row = Map<String, dynamic>.from(v);
-
-        // changed = _patchListBySymbol(watchlist, row) || changed;
-        // changed = _patchListBySymbol(topGainers, row) || changed;
-        // changed = _patchListBySymbol(topLosers, row) || changed;
-        // changed = _patchListBySymbol(topVolume, row) || changed;
-        row['symbol'] = entry.key;
-
-        // Hanya Watchlist yang di-live. Top Gainers/Losers/Volume adalah data penutupan hari
-        // bursa terakhir (Invezgo, End of Day): menimpanya dengan harga live membuat saham yang
-        // kemarin naik tampil turun di Top Gainers (dan sebaliknya).
-        changed = _patchListBySymbol(watchlist, row) || changed;
-      }
-
-      if (changed) notifyListeners();
-    });
+  void setWatchlistLive(bool wanted) {
+    _watchLiveWanted = wanted;
+    _syncWatchSocket();
   }
 
-  // void stopLivePrices() {
-  //   _wsRunning = false;
-  //   _wsSub?.cancel();
-  //   _wsSub = null;
-  //   _ws?.close();
-  //   _ws = null;
-  // }
-  Future<void> stopLivePrices() async {
-    _wsRunning = false;
-    await _wsSub?.cancel();
-    _wsSub = null;
-    _ws?.close();
-    _ws = null;
+  void _syncWatchSocket() {
+    final Set<String> desired = _watchLiveWanted
+        ? <String>{
+            for (final StockListItem s in watchlist ?? const <StockListItem>[])
+              if (s.ticker.trim().isNotEmpty) s.ticker.trim().toUpperCase(),
+          }
+        : const <String>{};
+    if (desired.isEmpty) {
+      // Tidak pernah membuka /ws/prices tanpa simbol (server menutup 1008 -> menyambung terus)
+      _closeWatchSocket();
+      return;
+    }
+    if (_watchSocket != null && setEquals(desired, _watchSymbols)) return;
+    _closeWatchSocket();
+    _watchSymbols = desired;
+    final List<String> sorted = desired.toList()..sort();
+    final LiveSocket socket = _openSocket(
+      Uri.parse('${AppConfig.wsBaseUrl}/ws/prices?symbols=${sorted.join(',')}'),
+    );
+    _watchSocket = socket;
+    socket.status.addListener(notifyListeners);
+    _watchSub = socket.messages.listen(_onWatchMessage);
+  }
+
+  void _closeWatchSocket() {
+    final LiveSocket? socket = _watchSocket;
+    if (socket == null) return;
+    _watchSocket = null;
+    _watchSymbols = const <String>{};
+    socket.status.removeListener(notifyListeners);
+    _watchSub?.cancel();
+    _watchSub = null;
+    socket.close();
+  }
+
+  void _onWatchMessage(Map<String, dynamic> msg) {
+    if (msg['type'] != 'tick') return;
+    final data = msg['data'];
+    if (data is! Map) return;
+    bool changed = false;
+    for (final entry in data.entries) {
+      final v = entry.value;
+      if (v is! Map) continue;
+      final row = Map<String, dynamic>.from(v);
+      final String sym = entry.key.toString().toUpperCase();
+      row['symbol'] = sym;
+      // Hanya Watchlist yang di-live. Top Gainers/Losers/Volume adalah data penutupan hari
+      // bursa terakhir (Invezgo, End of Day): menimpanya dengan harga live membuat saham yang
+      // kemarin naik tampil turun di Top Gainers (dan sebaliknya).
+      changed = _patchListBySymbol(watchlist, row) || changed;
+      final PriceStamp? stamp = PriceStamp.fromJson(row);
+      if (stamp != null && stamp != _watchStamps[sym]) {
+        _watchStamps[sym] = stamp;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
   }
 
   @override
   void dispose() {
-    stopLivePrices();
-    stopIhsgLive();
+    _closeWatchSocket();
+    _closeIhsgSocket();
     super.dispose();
   }
 
@@ -693,41 +716,49 @@ class StocksProvider extends ChangeNotifier {
   double? ihsgChangePct;
   DateTime? ihsgTs;
 
-  LivePricesWS? _ihsgWs;
-  StreamSubscription? _ihsgSub;
+  /// Tanggal dan jam data IHSG terakhir (`data_date`/`as_of` dari /ws/ihsg).
+  PriceStamp? ihsgStamp;
 
-  void startIhsgLive({required String wsBaseUrl}) {
-    if (_ihsgWs != null) return;
+  LiveSocket? _ihsgSocket;
+  StreamSubscription<Map<String, dynamic>>? _ihsgSub;
 
-    final uri = Uri.parse('$wsBaseUrl/ws/ihsg');
-    _ihsgWs = LivePricesWS()..connect(uri);
+  LiveStatus get ihsgStatus =>
+      _ihsgSocket?.status.value ?? LiveStatus.connecting;
 
-    _ihsgSub = _ihsgWs!.stream.listen((msg) {
-      if (msg['type'] != 'ihsg_tick') return;
-      final data = msg['data'];
-      if (data is! Map) return;
-
-      final row = Map<String, dynamic>.from(data);
-
-      ihsgLast = (row['last'] as num?)?.toDouble();
-      ihsgChangePoint = (row['change_point'] as num?)?.toDouble();
-      ihsgChangePct = (row['change_pct'] as num?)?.toDouble();
-
-      // kalau backend ngirim 'date' atau 'ts'
-      final d = row['date']?.toString();
-      if (d != null) {
-        // contoh: '2026-01-05'
-        ihsgTs = DateTime.tryParse(d);
-      }
-
-      notifyListeners();
-    });
+  void setIhsgLive(bool wanted) {
+    if (!wanted) {
+      _closeIhsgSocket();
+      return;
+    }
+    if (_ihsgSocket != null) return;
+    final LiveSocket socket = _openSocket(Uri.parse('${AppConfig.wsBaseUrl}/ws/ihsg'));
+    _ihsgSocket = socket;
+    socket.status.addListener(notifyListeners);
+    _ihsgSub = socket.messages.listen(_onIhsgMessage);
   }
 
-  void stopIhsgLive() {
+  void _closeIhsgSocket() {
+    final LiveSocket? socket = _ihsgSocket;
+    if (socket == null) return;
+    _ihsgSocket = null;
+    socket.status.removeListener(notifyListeners);
     _ihsgSub?.cancel();
     _ihsgSub = null;
-    _ihsgWs?.close();
-    _ihsgWs = null;
+    socket.close();
+  }
+
+  void _onIhsgMessage(Map<String, dynamic> msg) {
+    if (msg['type'] != 'ihsg_tick') return;
+    final data = msg['data'];
+    if (data is! Map) return;
+    final row = Map<String, dynamic>.from(data);
+
+    ihsgLast = (row['last'] as num?)?.toDouble();
+    ihsgChangePoint = (row['change_point'] as num?)?.toDouble();
+    ihsgChangePct = (row['change_pct'] as num?)?.toDouble();
+    final d = row['date']?.toString();
+    if (d != null) ihsgTs = DateTime.tryParse(d);
+    ihsgStamp = PriceStamp.fromJson(row, dateKey: 'data_date') ?? ihsgStamp;
+    notifyListeners();
   }
 }

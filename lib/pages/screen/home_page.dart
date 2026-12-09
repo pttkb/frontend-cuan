@@ -4,7 +4,6 @@ import 'dart:ui' show FontFeature;
 
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/skeleton.dart';
-import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
@@ -40,10 +39,6 @@ class _HomePageState extends State<HomePage>
     vsync: this,
   )..addListener(_onTabChanged);
 
-  /// Tab yang harga live-nya sedang dilanggan; null = belum berlangganan.
-  int? _subscribedTab;
-
-  static String get _wsBaseUrl => AppConfig.baseUrl.replaceFirst('http', 'ws');
   bool _isCandle = false;
 
   /// Tab Home di menu bawah sedang tampil. Halaman tetap hidup saat tab
@@ -68,15 +63,8 @@ class _HomePageState extends State<HomePage>
   void _onHomeTabActiveChanged(bool active) {
     if (!_liveReady) return; // initState yang akan memulai live
     final p = _stocksProvider;
-    if (!active) {
-      _subscribedTab = null;
-      p.stopLivePrices();
-      p.stopIhsgLive();
-      return;
-    }
-    // Watchlist bisa berubah di tab lain (bintang di detail saham).
-    unawaited(_subscribeActiveTab());
-    p.startIhsgLive(wsBaseUrl: _wsBaseUrl);
+    _syncLive();
+    if (!active) return;
     if (isIdxSessionActive(DateTime.now().toUtc()) &&
         p.isIndexStale(_chartRefreshInterval)) {
       unawaited(p.refreshIndexQuietly());
@@ -122,10 +110,7 @@ class _HomePageState extends State<HomePage>
       _liveReady = true;
       // Sudah pindah ke tab lain sebelum data selesai dimuat: live dimulai
       // saat Home dibuka lagi.
-      if (!_tabActive) return;
-
-      await _subscribeActiveTab();
-      p.startIhsgLive(wsBaseUrl: _wsBaseUrl);
+      _syncLive();
     });
   }
 
@@ -213,34 +198,19 @@ class _HomePageState extends State<HomePage>
     return '$s0  ($s1)';
   }
 
-  /// Saham yang perlu harga live. Hanya Watchlist: Top Gainers/Losers/Volume adalah data
-  /// penutupan hari bursa terakhir (tidak di-live), jadi tidak ikut berlangganan.
-  List<StockListItem> _activeTabStocks(StocksProvider p) =>
-      _tabController.index == 0
-      ? (p.watchlist ?? const <StockListItem>[])
-      : const <StockListItem>[];
-
-  /// Harga live hanya untuk tab Watchlist yang tampil. Tiap ticker di WebSocket memicu refresh
-  /// harga ke Invezgo di backend, jadi jangan berlangganan lebih dari yang perlu (boros kuota).
-  Future<void> _subscribeActiveTab() async {
-    final StocksProvider p = _stocksProvider;
-    _subscribedTab = _tabController.index;
-    await p.stopLivePrices();
-    if (!mounted) return;
-    p.startLivePrices(
-      wsBaseUrl: _wsBaseUrl,
-      symbols: <String>[
-        for (final StockListItem s in _activeTabStocks(p)) s.ticker,
-      ],
-    );
+  /// Harga live hanya untuk tab Watchlist yang tampil (Top Gainers/Losers/Volume adalah data
+  /// penutupan hari bursa terakhir) dan IHSG, selama tab Home tampil. Provider memegang sendiri
+  /// langganannya, termasuk saat isi Watchlist berubah; koneksi sendiri menutup saat app ke
+  /// background dan menyambung lagi saat kembali.
+  void _syncLive() {
+    final bool on = _liveReady && _tabActive && mounted;
+    _stocksProvider.setWatchlistLive(on && _tabController.index == 0);
+    _stocksProvider.setIhsgLive(on);
   }
 
   void _onTabChanged() {
-    if (_tabController.indexIsChanging ||
-        _tabController.index == _subscribedTab) {
-      return;
-    }
-    _subscribeActiveTab();
+    if (_tabController.indexIsChanging) return;
+    _syncLive();
   }
 
   @override
@@ -249,8 +219,8 @@ class _HomePageState extends State<HomePage>
     // context.read<StocksProvider>().stopLivePrices();
     _chartTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    _stocksProvider.stopIhsgLive();
-    _stocksProvider.stopLivePrices();
+    _stocksProvider.setIhsgLive(false);
+    _stocksProvider.setWatchlistLive(false);
     _tabController.dispose();
     super.dispose();
   }
@@ -639,7 +609,6 @@ class _HomePageState extends State<HomePage>
                   data: p.watchlist,
                   onRefresh: () async {
                     await p.fetchWatchlist(force: true);
-                    await _subscribeActiveTab();
                   },
                 ),
                 _TabList(
@@ -649,7 +618,6 @@ class _HomePageState extends State<HomePage>
                   caption: p.topAsOfLabel,
                   onRefresh: () async {
                     await p.fetchGainers(force: true);
-                    await _subscribeActiveTab();
                   },
                 ),
                 _TabList(
@@ -659,7 +627,6 @@ class _HomePageState extends State<HomePage>
                   caption: p.topAsOfLabel,
                   onRefresh: () async {
                     await p.fetchLosers(force: true);
-                    await _subscribeActiveTab();
                   },
                 ),
                 _TabList(
@@ -669,7 +636,6 @@ class _HomePageState extends State<HomePage>
                   caption: p.topAsOfLabel,
                   onRefresh: () async {
                     await p.fetchVolume(force: true);
-                    await _subscribeActiveTab();
                   },
                 ),
                 _TabList(
@@ -680,7 +646,6 @@ class _HomePageState extends State<HomePage>
                   foreign: true,
                   onRefresh: () async {
                     await p.fetchForeignBuy(force: true);
-                    await _subscribeActiveTab();
                   },
                 ),
                 _TabList(
@@ -691,7 +656,6 @@ class _HomePageState extends State<HomePage>
                   foreign: true,
                   onRefresh: () async {
                     await p.fetchForeignSell(force: true);
-                    await _subscribeActiveTab();
                   },
                 ),
               ],
