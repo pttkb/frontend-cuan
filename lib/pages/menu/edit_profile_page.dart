@@ -1,280 +1,397 @@
-import 'package:cuan_app/components/default_avatar.dart';
+import 'package:cuan_app/components/app_button.dart';
+import 'package:cuan_app/components/auth_banners.dart';
+import 'package:cuan_app/components/shake.dart';
+import 'package:cuan_app/components/stagger_in.dart';
+import 'package:cuan_app/data/request/update_me_request.dart';
+import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/utils/date_id.dart';
+import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/phone_format.dart';
 import 'package:cuan_app/utils/validators.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+/// Ubah Profil (E11, E23). Disimpan di halaman ini: tombol loading, kalau
+/// gagal tetap di sini dengan pesan dari backend, isian tidak hilang. Hanya
+/// isian yang berubah yang dikirim. Selesai -> `Navigator.pop(context, true)`.
+///
+/// Data awal dari argumen route (Map: name, username, birthPlace, birthDate,
+/// domicile, phone) atau, tanpa argumen, dari profil di [AuthProvider].
 class EditProfilePage extends StatefulWidget {
-  final String fullname;
-  final String username;
-  final String birthPlace;
-  final String birthDate; // "YYYY-MM-DD"
-  final String domicile;
-  final String phone;
-
-  const EditProfilePage({
-    super.key,
-    this.fullname = '',
-    this.username = '',
-    this.birthPlace = '',
-    this.birthDate = '',
-    this.domicile = '',
-    this.phone = '',
-  });
+  const EditProfilePage({super.key});
 
   @override
   State<EditProfilePage> createState() => _EditProfilePageState();
 }
 
-class _EditProfilePageState extends State<EditProfilePage> {
-  static String _two(int v) => v.toString().padLeft(2, '0');
-  static String _displayDate(DateTime d) =>
-      '${_two(d.day)}/${_two(d.month)}/${d.year}';
-  static String _apiDate(DateTime d) =>
-      '${d.year}-${_two(d.month)}-${_two(d.day)}';
+class _Initial {
+  const _Initial({
+    this.name = '',
+    this.username = '',
+    this.birthPlace = '',
+    this.birthDate,
+    this.domicile = '',
+    this.phone = '',
+  });
+  final String name, username, birthPlace, domicile, phone;
+  final DateTime? birthDate;
+}
 
-  void _setBirthDate(String? raw) {
-    final d = DateTime.tryParse(raw ?? '');
-    if (d == null) return;
-    _birthDate = DateTime(d.year, d.month, d.day);
-    _dateCtrl.text = _displayDate(_birthDate!);
+class _EditProfilePageState extends State<EditProfilePage> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _userCtrl = TextEditingController();
+  final _placeCtrl = TextEditingController();
+  final _dateCtrl = TextEditingController();
+  final _domCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _placeFocus = FocusNode();
+  final _domFocus = FocusNode();
+  final _phoneFocus = FocusNode();
+
+  _Initial _initial = const _Initial();
+  DateTime? _birthDate;
+  bool _filled = false;
+  bool _saving = false;
+  bool _done = false; // tersimpan: keluar tanpa tanya "Buang perubahan?"
+  String? _error;
+  int _shake = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Bisa terpanggil berkali-kali (mis. keyboard muncul): isi sekali saja,
+    // supaya ketikan user tidak tertimpa data lama.
+    if (_filled) return;
+    _filled = true;
+
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is Map) {
+      String a(String k) => (args[k] as String?)?.trim() ?? '';
+      _initial = _Initial(
+        name: a('name'),
+        username: a('username'),
+        birthPlace: a('birthPlace'),
+        birthDate: DateTime.tryParse(a('birthDate')),
+        domicile: a('domicile'),
+        phone: a('phone'),
+      );
+    } else {
+      final me = context.read<AuthProvider>().me;
+      _initial = _Initial(
+        name: me?.name.trim() ?? '',
+        username: me?.username?.trim() ?? '',
+        birthPlace: me?.birthPlace?.trim() ?? '',
+        birthDate: DateTime.tryParse(me?.birthDate ?? ''),
+        domicile: me?.domicile?.trim() ?? '',
+        phone: me?.phone?.trim() ?? '',
+      );
+    }
+    _nameCtrl.text = _initial.name;
+    _userCtrl.text = _initial.username.isEmpty ? '' : _initial.username;
+    _placeCtrl.text = _initial.birthPlace;
+    _domCtrl.text = _initial.domicile;
+    _phoneCtrl.text = _initial.phone.isEmpty
+        ? ''
+        : formatPhoneID(_initial.phone);
+    _setDate(_initial.birthDate);
+    for (final c in [_nameCtrl, _placeCtrl, _domCtrl, _phoneCtrl]) {
+      c.addListener(_onChanged);
+    }
   }
 
   @override
-  void initState() {
-    super.initState();
-    _setBirthDate(widget.birthDate);
+  void dispose() {
+    for (final c in [
+      _nameCtrl,
+      _userCtrl,
+      _placeCtrl,
+      _dateCtrl,
+      _domCtrl,
+      _phoneCtrl,
+    ]) {
+      c.dispose();
+    }
+    _placeFocus.dispose();
+    _domFocus.dispose();
+    _phoneFocus.dispose();
+    super.dispose();
+  }
+
+  void _onChanged() {
+    setState(() => _error = null); // tombol Simpan aktif/nonaktif ikut berubah
+  }
+
+  void _setDate(DateTime? d) {
+    _birthDate = d == null ? null : DateTime(d.year, d.month, d.day);
+    _dateCtrl.text = _birthDate == null ? '' : formatTanggal(_birthDate!);
   }
 
   Future<void> _pickBirthDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _birthDate ?? DateTime(now.year - 20),
+      initialDate: _birthDate ?? DateTime(now.year - 20, now.month, now.day),
       firstDate: DateTime(1900),
       lastDate: now,
       helpText: 'Pilih tanggal lahir',
-      initialEntryMode: DatePickerEntryMode.calendarOnly,
+      initialDatePickerMode: _birthDate == null
+          ? DatePickerMode.year
+          : DatePickerMode.day,
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
-      _birthDate = picked;
-      _dateCtrl.text = _displayDate(picked);
+      _setDate(picked);
+      _error = null;
     });
   }
 
-  late final _nameCtrl = TextEditingController(text: widget.fullname);
-  late final _userCtrl = TextEditingController(text: widget.username);
-  late final _placeCtrl = TextEditingController(text: widget.birthPlace);
-  late final _dateCtrl = TextEditingController();
-  DateTime?
-  _birthDate; // dipilih lewat date picker; dikirim ke backend sebagai YYYY-MM-DD
-  late final _domCtrl = TextEditingController(text: widget.domicile);
-  late final _phoneCtrl = TextEditingController(text: widget.phone);
+  String _phoneE164(String text) =>
+      text.trim().isEmpty ? '' : toE164ID(text.trim());
 
-  bool _filledFromArgs = false;
+  /// Isian yang berubah dibanding data awal.
+  UpdateMeRequest? _changes() {
+    String? diff(String now, String before) =>
+        now.trim() == before.trim() ? null : now.trim();
+    final dateNow = _birthDate == null ? null : isoDate(_birthDate!);
+    final dateBefore = _initial.birthDate == null
+        ? null
+        : isoDate(_initial.birthDate!);
+    final req = UpdateMeRequest(
+      name: diff(_nameCtrl.text, _initial.name),
+      // String kosong = dikosongkan (backend menyimpan apa adanya).
+      birthPlace: diff(_placeCtrl.text, _initial.birthPlace),
+      domicile: diff(_domCtrl.text, _initial.domicile),
+      birthDate: dateNow != dateBefore ? dateNow : null,
+      phone: _phoneE164(_phoneCtrl.text) == _phoneE164(_initial.phone)
+          ? null
+          : _phoneE164(_phoneCtrl.text),
+    );
+    return req.toJson().isEmpty ? null : req;
+  }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // didChangeDependencies bisa terpanggil berkali-kali (mis. tiap keyboard muncul/berubah).
-    // Kalau kolom diisi ulang dari arguments tiap kali, ketikan user ketimpa balik ke data lama.
-    if (_filledFromArgs) return;
-    _filledFromArgs = true;
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is Map) {
-      _nameCtrl.text = (args['name'] as String?) ?? _nameCtrl.text;
-      _userCtrl.text = (args['username'] as String?) ?? _userCtrl.text;
-      _placeCtrl.text = (args['birthPlace'] as String?) ?? _placeCtrl.text;
-      _setBirthDate(args['birthDate'] as String?);
-      _domCtrl.text = (args['domicile'] as String?) ?? _domCtrl.text;
-      _phoneCtrl.text = (args['phone'] as String?) ?? _phoneCtrl.text;
+  Future<void> _save() async {
+    if (_saving) return;
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final req = _changes();
+    if (req == null) return;
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final err = await context.read<AuthProvider>().updateProfile(req);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (err == null) {
+      setState(() => _done = true);
+      Navigator.pop(context, true);
+    } else {
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _error = err;
+        _shake++;
+      });
     }
   }
 
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _userCtrl.dispose();
-    _placeCtrl.dispose();
-    _dateCtrl.dispose();
-    _domCtrl.dispose();
-    _phoneCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final cs = t.colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(leading: const BackButton(), title: const Text('Profil')),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          12,
-          16,
-          28 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          // Header kecil (avatar + title)
-          Row(
-            children: const [
-              DefaultAvatar(radius: 24),
-              SizedBox(width: 12),
-              Text(
-                'Edit Profil',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ],
+  Future<bool> _confirmDiscard() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buang perubahan?'),
+        content: const Text('Perubahan yang belum disimpan akan hilang.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Lanjut mengubah'),
           ),
-
-          const SizedBox(height: 18),
-
-          _UnderlineField(label: 'Nama Lengkap', controller: _nameCtrl),
-          _UnderlineField(label: 'Username', controller: _userCtrl),
-          _UnderlineField(label: 'Tempat Lahir', controller: _placeCtrl),
-          // Tanggal lahir: pilih dari kalender, bukan diketik manual
-          _UnderlineField(
-            label: 'Tanggal Lahir',
-            controller: _dateCtrl,
-            readOnly: true,
-            onTap: _pickBirthDate,
-            hintText: 'Pilih tanggal',
-          ),
-          _UnderlineField(label: 'Domisili', controller: _domCtrl),
-          _UnderlineField(
-            label: 'Nomor Telepon',
-            controller: _phoneCtrl,
-            keyboardType: TextInputType.phone,
-          ),
-
-          const SizedBox(height: 18),
-
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-                side: BorderSide(color: cs.primary, width: 1.6),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              onPressed: () {
-                // Nomor HP dicek dulu: dulu apa pun yang diketik langsung dijadikan +62…
-                final phone = _phoneCtrl.text.trim();
-                if (phone.isNotEmpty && !Validators.isValidPhoneID(phone)) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Nomor HP tidak valid. Gunakan format 08xxxxxxxxxx.',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-
-                final changes = <String, String>{};
-                void put(String k, String v) {
-                  if (v.trim().isNotEmpty) changes[k] = v.trim();
-                }
-
-                put('name', _nameCtrl.text);
-                put('username', _userCtrl.text);
-                put('birthPlace', _placeCtrl.text);
-                if (_birthDate != null) put('birthDate', _apiDate(_birthDate!));
-                put('domicile', _domCtrl.text);
-                if (phone.isNotEmpty) put('phone', toE164ID(phone));
-
-                Navigator.pop(context, changes);
-              },
-              child: const Text('Simpan Perubahan'),
-            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Buang'),
           ),
         ],
       ),
     );
+    return ok == true;
   }
-}
-
-class _UnderlineField extends StatelessWidget {
-  const _UnderlineField({
-    required this.label,
-    required this.controller,
-    this.keyboardType,
-    this.readOnly = false,
-    this.onTap,
-    this.hintText = 'Input',
-  });
-
-  final String label;
-  final TextEditingController controller;
-  final TextInputType? keyboardType;
-  final bool readOnly;
-  final VoidCallback? onTap;
-  final String hintText;
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final cs = t.colorScheme;
+    final cs = Theme.of(context).colorScheme;
+    final iconColor = cs.onSurface.withValues(alpha: .7);
+    final dirty = _changes() != null;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // label kiri + input kanan
-          Row(
+    var order = 0;
+    Widget enter(Widget child) => StaggerIn(
+      index: order++,
+      step: const Duration(milliseconds: 30),
+      duration: const Duration(milliseconds: 300),
+      offset: 8,
+      child: child,
+    );
+
+    InputDecoration deco(
+      String label,
+      String hint,
+      IconData icon, {
+      String? helper,
+    }) => formDecoration(
+      context,
+      label: label,
+      hint: hint,
+      helper: helper,
+      prefix: Icon(icon, color: iconColor),
+    );
+
+    return PopScope(
+      canPop: !dirty || _done,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _confirmDiscard() && context.mounted) {
+          Navigator.pop(context);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Ubah Profil')),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              24 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: t.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
+              enter(
+                TextFormField(
+                  controller: _nameCtrl,
+                  autovalidateMode: AutovalidateMode.onUnfocus,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.name],
+                  decoration: deco(
+                    'Nama Lengkap',
+                    'Nama sesuai KTP',
+                    Icons.person_outline,
+                  ),
+                  validator: (v) =>
+                      Validators.required()(v) ??
+                      Validators.minLength(2, 'Nama')(v),
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Backend belum menerima perubahan username (PUT /users/me),
+              // jadi ditampilkan saja; dulu ketikan di sini diam-diam hilang.
+              enter(
+                TextFormField(
+                  controller: _userCtrl,
+                  readOnly: true,
+                  enableInteractiveSelection: true,
+                  decoration:
+                      deco(
+                        'Username',
+                        'Belum diisi',
+                        Icons.alternate_email,
+                        helper: 'Username belum bisa diubah dari app.',
+                      ).copyWith(
+                        filled: true,
+                        fillColor: cs.surfaceContainerHighest.withValues(
+                          alpha: .5,
+                        ),
+                      ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              enter(
+                TextFormField(
+                  controller: _phoneCtrl,
+                  focusNode: _phoneFocus,
+                  autovalidateMode: AutovalidateMode.onUnfocus,
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.telephoneNumberNational],
+                  onFieldSubmitted: (_) => _placeFocus.requestFocus(),
+                  decoration: deco(
+                    'Nomor HP',
+                    '0812 3456 7890',
+                    Icons.phone_outlined,
+                  ),
+                  validator: (v) =>
+                      Validators.required()(v) ?? Validators.phoneID()(v),
+                ),
+              ),
+              const SizedBox(height: 16),
+              enter(
+                TextFormField(
+                  controller: _dateCtrl,
+                  readOnly: true,
+                  onTap: _pickBirthDate,
+                  decoration: deco(
+                    'Tanggal Lahir',
+                    'Pilih tanggal',
+                    Icons.calendar_today_outlined,
                   ),
                 ),
               ),
-              // input kanan (tanpa box, underline)
-              Flexible(
-                // width: MediaQuery.of(context).size.width * .45,
-                child: TextField(
-                  controller: controller,
-                  textAlign: TextAlign.right,
-                  keyboardType: keyboardType,
-                  readOnly: readOnly,
-                  onTap: onTap,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: hintText,
-                    border: UnderlineInputBorder(
-                      borderSide: BorderSide(
-                        color: cs.outlineVariant.withOpacity(.35),
-                      ),
-                    ),
-                    focusedBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(color: cs.primary, width: 1.4),
-                    ),
-                    enabledBorder: UnderlineInputBorder(
-                      borderSide: BorderSide(
-                        color: cs.outlineVariant.withOpacity(.35),
-                      ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 6),
+              const SizedBox(height: 16),
+              enter(
+                TextFormField(
+                  controller: _placeCtrl,
+                  focusNode: _placeFocus,
+                  textInputAction: TextInputAction.next,
+                  textCapitalization: TextCapitalization.words,
+                  onFieldSubmitted: (_) => _domFocus.requestFocus(),
+                  decoration: deco(
+                    'Tempat Lahir',
+                    'mis. Surabaya',
+                    Icons.location_on_outlined,
                   ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              enter(
+                TextFormField(
+                  controller: _domCtrl,
+                  focusNode: _domFocus,
+                  textInputAction: TextInputAction.done,
+                  textCapitalization: TextCapitalization.words,
+                  autofillHints: const [AutofillHints.addressCity],
+                  onFieldSubmitted: (_) => _save(),
+                  decoration: deco(
+                    'Domisili',
+                    'Kota tempat tinggal',
+                    Icons.home_outlined,
+                  ),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                child: _error == null
+                    ? const SizedBox(width: double.infinity, height: 28)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 20, bottom: 16),
+                        child: Shake(
+                          trigger: _shake,
+                          child: AuthErrorBanner(text: _error!),
+                        ),
+                      ),
+              ),
+              enter(
+                AppButton(
+                  label: dirty ? 'Simpan' : 'Belum ada perubahan',
+                  loadingLabel: 'Menyimpan…',
+                  loading: _saving,
+                  onPressed: dirty ? _save : null,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          // garis pemisah keseluruhan baris (opsional)
-          Divider(color: cs.outlineVariant.withOpacity(.35), height: 1),
-        ],
+        ),
       ),
     );
   }

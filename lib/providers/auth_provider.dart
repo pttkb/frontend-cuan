@@ -30,9 +30,13 @@ class AuthProvider extends ChangeNotifier {
   String? get otpEmail => _otpEmail;
   String? get otpPhone => _otpPhone;
 
-  AuthProvider(this._storage, {AuthService? authService}) {
+  AuthProvider(
+    this._storage, {
+    AuthService? authService,
+    UsersService? usersService,
+  }) {
     _auth = authService ?? AuthService(_storage);
-    _users = UsersService.fromStorage(_storage);
+    _users = usersService ?? UsersService.fromStorage(_storage);
   }
 
   /// true = buka app dalam keadaan login.
@@ -213,8 +217,8 @@ class AuthProvider extends ChangeNotifier {
       _me = await _users.me();
       notifyListeners();
       return null;
-    } catch (_) {
-      return 'Gagal memuat profil';
+    } catch (e) {
+      return friendlyError(e, fallback: 'Profil belum bisa dimuat. Coba lagi.');
     }
   }
 
@@ -222,18 +226,23 @@ class AuthProvider extends ChangeNotifier {
     _loading = true;
     notifyListeners();
     try {
-      await _users.updateMe(
-        name: req.name,
-        username: req.username,
-        birthPlace: req.birthPlace,
-        birthDate: req.birthDate,
-        domicile: req.domicile,
-        phone: req.phone,
-      );
-      _me = await _users.me(); // <-- refresh setelah update
+      try {
+        await _users.updateMe(
+          name: req.name,
+          username: req.username,
+          birthPlace: req.birthPlace,
+          birthDate: req.birthDate,
+          domicile: req.domicile,
+          phone: req.phone,
+        );
+      } catch (e) {
+        return friendlyError(e, fallback: 'Gagal menyimpan profil.');
+      }
+      try {
+        // Sudah tersimpan; profil terbaru diambil kalau bisa (gagal = tetap sukses).
+        _me = await _users.me();
+      } catch (_) {}
       return null;
-    } catch (e) {
-      return friendlyError(e, fallback: 'Gagal menyimpan profil.');
     } finally {
       _loading = false;
       notifyListeners();
@@ -258,11 +267,11 @@ class AuthProvider extends ChangeNotifier {
   }
 
   String get displayName {
-    final n = _me?.name?.trim();
+    final n = _me?.name.trim();
     if (n != null && n.isNotEmpty) return n;
     final u = _me?.username?.trim();
     if (u != null && u.isNotEmpty) return u;
-    final e = _me?.email?.trim();
+    final e = _me?.email.trim();
     if (e != null && e.isNotEmpty) return e.split('@').first;
     return 'User';
   }

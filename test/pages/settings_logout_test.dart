@@ -60,7 +60,7 @@ class _FakeQris extends ChangeNotifier implements QrisProvider {
 }
 
 void main() {
-  testWidgets('Logout di Settings benar-benar menghapus sesi', (tester) async {
+  testWidgets('Keluar di Settings benar-benar menghapus sesi', (tester) async {
     await tester.binding.setSurfaceSize(const Size(500, 1800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final storage = _FakeStorage();
@@ -83,9 +83,10 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Logout'));
+    await tester.tap(find.text('Keluar'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Logout'));
+    expect(find.text('Keluar dari akun?'), findsOneWidget);
+    await tester.tap(find.text('Keluar').last); // tombol merah di lembar konfirmasi
     await tester.pumpAndSettle();
 
     expect(find.text('HALAMAN AWAL'), findsOneWidget);

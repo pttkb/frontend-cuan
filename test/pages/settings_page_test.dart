@@ -74,7 +74,7 @@ void main() {
     await t.pumpWidget(_app(_FakeAuth(_me())));
     await _frames(t, 60);
     final profile = _visible(t, find.text('Tes'));
-    final logout = _visible(t, find.text('Logout'));
+    final logout = _visible(t, find.text('Keluar'));
     expect(profile, greaterThan(0));
     expect(logout, lessThan(profile)); // baris bawah menyusul
 
@@ -84,7 +84,7 @@ void main() {
       'Your Profile',
       'Help',
       'Tema Mode',
-      'Logout',
+      'Keluar',
     ]) {
       expect(_visible(t, find.text(label)), 1, reason: label);
     }
@@ -93,7 +93,7 @@ void main() {
   testWidgets('animasi HP dimatikan: semua langsung tampil', (t) async {
     await t.pumpWidget(_app(_FakeAuth(_me()), reduce: true));
     await t.pump();
-    for (final label in ['Tes', 'Your Profile', 'Logout']) {
+    for (final label in ['Tes', 'Your Profile', 'Keluar']) {
       expect(_visible(t, find.text(label)), 1, reason: label);
     }
   });

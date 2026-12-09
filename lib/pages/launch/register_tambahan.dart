@@ -5,6 +5,7 @@ import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/pages/launch/otp_insert_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
+import 'package:cuan_app/utils/date_id.dart';
 import 'package:cuan_app/utils/form_styles.dart';
 import 'package:cuan_app/utils/mask.dart';
 import 'package:cuan_app/utils/validators.dart';
@@ -12,24 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-const _bulan = [
-  'Januari',
-  'Februari',
-  'Maret',
-  'April',
-  'Mei',
-  'Juni',
-  'Juli',
-  'Agustus',
-  'September',
-  'Oktober',
-  'November',
-  'Desember',
-];
-
 /// "21 Mei 1990"
-String formatTanggalLahir(DateTime d) =>
-    '${d.day} ${_bulan[d.month - 1]} ${d.year}';
+String formatTanggalLahir(DateTime d) => formatTanggal(d);
 
 /// Daftar langkah 2: buat password (wajib). Data profil boleh dikosongkan
 /// dan dilengkapi nanti di Edit Profil (A18).
@@ -123,11 +108,7 @@ class _RegisterTambahanState extends State<RegisterTambahan> {
       password: _passwordController.text,
       username: _trimOrNull(_usernameController),
       birthPlace: _trimOrNull(_pobController),
-      birthDate: d == null
-          ? null
-          : '${d.year.toString().padLeft(4, '0')}-'
-                '${d.month.toString().padLeft(2, '0')}-'
-                '${d.day.toString().padLeft(2, '0')}',
+      birthDate: d == null ? null : isoDate(d),
       domicile: _trimOrNull(_domicileController),
       autoLogin: true, // langsung lanjut ke kode OTP
     );

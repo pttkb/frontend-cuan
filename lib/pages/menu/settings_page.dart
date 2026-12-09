@@ -1,9 +1,9 @@
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/default_avatar.dart';
+import 'package:cuan_app/components/logout_sheet.dart';
 import 'package:cuan_app/components/stagger_in.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
-import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cuan_app/styles/theme_controller.dart';
@@ -238,39 +238,9 @@ class _SettingsPageState extends State<SettingsPage> {
           enter(
             'Logout',
             _SettingsItem(
-              label: 'Logout',
-              onTap: () async {
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (_) => AlertDialog(
-                    title: const Text('Keluar akun?'),
-                    content: const Text('Kamu akan keluar dari aplikasi.'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Batal'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Logout'),
-                      ),
-                    ],
-                  ),
-                );
-                if (ok != true || !context.mounted) return;
-
-                // 1) Hapus token. Tanpa ini user masih dianggap login saat app dibuka lagi.
-                await context.read<AuthProvider>().logout();
-
-                if (!context.mounted) return;
-                context.read<QrisProvider>().reset();
-
-                // 2) Kembali ke halaman awal & hapus semua history
-                Navigator.of(context).pushNamedAndRemoveUntil(
-                  AppRoutes.launch, // '/' sesuai routes-mu
-                  (route) => false,
-                );
-              },
+              label: 'Keluar',
+              destructive: true,
+              onTap: () => confirmLogout(context),
             ),
           ),
 
@@ -408,7 +378,14 @@ class _ProfileText extends StatelessWidget {
 class _SettingsItem extends StatefulWidget {
   final String label;
   final VoidCallback? onTap;
-  const _SettingsItem({required this.label, this.onTap});
+
+  /// Aksi (Keluar), bukan pindah halaman: merah dan tanpa panah.
+  final bool destructive;
+  const _SettingsItem({
+    required this.label,
+    this.onTap,
+    this.destructive = false,
+  });
 
   @override
   State<_SettingsItem> createState() => _SettingsItemState();
@@ -438,11 +415,16 @@ class _SettingsItemState extends State<_SettingsItem> {
                   widget.label,
                   style: tt.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: cs.onBackground,
+                    color: widget.destructive ? cs.error : cs.onSurface,
                   ),
                 ),
               ),
-              Icon(Icons.chevron_right, color: cs.onSurface.withOpacity(.5)),
+              Icon(
+                widget.destructive ? Icons.logout : Icons.chevron_right,
+                color: widget.destructive
+                    ? cs.error
+                    : cs.onSurface.withValues(alpha: .5),
+              ),
             ],
           ),
         ),
