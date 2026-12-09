@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../controllers/chart_drawings_controller.dart';
+import '../controllers/drawing_echo_guard.dart';
 import '../pages/screen/home_page.dart' show Ohlc;
 import '../data/model/chart_payload.dart';
 import '../data/model/active_chart_indicator.dart';
@@ -159,11 +160,13 @@ class TvChartWidget extends StatefulWidget {
 
 class _TvChartWidgetState extends State<TvChartWidget> {
   InAppWebViewController? _ctrl;
-  List<Map<String, dynamic>>? _lastReceivedHorizLines;
-  List<Map<String, dynamic>>? _lastReceivedTrendlines;
-  List<Map<String, dynamic>>? _lastReceivedRectangles;
-  List<Map<String, dynamic>>? _lastReceivedWaves;
-  List<Map<String, dynamic>>? _lastReceivedTexts;
+  // Daftar gambar terakhir dari chart: tidak dikirim balik, kecuali Dart mengirim daftar lain
+  // sesudahnya (mis. Urungkan setelah Hapus semua). Lihat DrawingEchoGuard.
+  final DrawingEchoGuard _horizGuard = DrawingEchoGuard();
+  final DrawingEchoGuard _trendGuard = DrawingEchoGuard();
+  final DrawingEchoGuard _rectGuard = DrawingEchoGuard();
+  final DrawingEchoGuard _waveGuard = DrawingEchoGuard();
+  final DrawingEchoGuard _textGuard = DrawingEchoGuard();
 
   /// True setelah state awal pernah dikirim ke chart; sebelum itu perubahan cukup
   /// ditunggu karena [_pushAll] selalu mengirim state terbaru.
@@ -207,7 +210,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
               })
               .where((Map<String, dynamic> m) => m.isNotEmpty)
               .toList();
-          _lastReceivedHorizLines = List<Map<String, dynamic>>.from(updated);
+          _horizGuard.received(List<Map<String, dynamic>>.from(updated));
           widget.onHorizontalLinesChanged?.call(updated);
         }
       } else if (type == 'onFibDeleted') {
@@ -228,7 +231,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
               .whereType<Map>()
               .map((Map e) => Map<String, dynamic>.from(e))
               .toList();
-          _lastReceivedTrendlines = List<Map<String, dynamic>>.from(updated);
+          _trendGuard.received(List<Map<String, dynamic>>.from(updated));
           widget.onTrendlinesChanged?.call(updated);
         }
       } else if (type == 'onRectangleAdded') {
@@ -241,7 +244,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
               .whereType<Map>()
               .map((Map e) => Map<String, dynamic>.from(e))
               .toList();
-          _lastReceivedRectangles = List<Map<String, dynamic>>.from(updated);
+          _rectGuard.received(List<Map<String, dynamic>>.from(updated));
           widget.onRectanglesChanged?.call(updated);
         }
       } else if (type == 'onWavesChanged') {
@@ -286,7 +289,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
   void _emitWaves(Object? payload) {
     final List<Map<String, dynamic>>? updated = _drawingList(payload);
     if (updated == null) return;
-    _lastReceivedWaves = updated;
+    _waveGuard.received(updated);
     widget.onWavesChanged?.call(updated);
   }
 
@@ -294,7 +297,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
   void _emitTexts(Object? payload) {
     final List<Map<String, dynamic>>? updated = _drawingList(payload);
     if (updated == null) return;
-    _lastReceivedTexts = updated;
+    _textGuard.received(updated);
     widget.onTextsChanged?.call(updated);
   }
 
@@ -464,33 +467,26 @@ class _TvChartWidgetState extends State<TvChartWidget> {
       if (old.showFibonacci != widget.showFibonacci) _fibonacciScript,
       if (old.isDrawingFib != widget.isDrawingFib)
         _drawingModeScript('Fib', isDrawing: widget.isDrawingFib),
-      // Perubahan yang berasal dari chart sendiri (_lastReceived*) tidak dikirim balik.
-      if (!listEquals(old.horizontalLines, widget.horizontalLines) &&
-          !listEquals(widget.horizontalLines, _lastReceivedHorizLines))
+      // Perubahan yang berasal dari chart sendiri tidak dikirim balik (DrawingEchoGuard).
+      if (_horizGuard.shouldPush(old.horizontalLines, widget.horizontalLines))
         _horizontalLinesScript,
       if (old.isDrawingHorizontalLine != widget.isDrawingHorizontalLine)
         _drawingModeScript(
           'HorizontalLine',
           isDrawing: widget.isDrawingHorizontalLine,
         ),
-      if (!listEquals(old.trendlines, widget.trendlines) &&
-          !listEquals(widget.trendlines, _lastReceivedTrendlines))
+      if (_trendGuard.shouldPush(old.trendlines, widget.trendlines))
         _trendlinesScript,
       if (old.isDrawingTrendline != widget.isDrawingTrendline)
         _drawingModeScript('Trendline', isDrawing: widget.isDrawingTrendline),
-      if (!listEquals(old.rectangles, widget.rectangles) &&
-          !listEquals(widget.rectangles, _lastReceivedRectangles))
+      if (_rectGuard.shouldPush(old.rectangles, widget.rectangles))
         _rectanglesScript,
       if (old.isDrawingRectangle != widget.isDrawingRectangle)
         _drawingModeScript('Rectangle', isDrawing: widget.isDrawingRectangle),
-      if (!listEquals(old.waves, widget.waves) &&
-          !listEquals(widget.waves, _lastReceivedWaves))
-        _wavesScript,
+      if (_waveGuard.shouldPush(old.waves, widget.waves)) _wavesScript,
       // Tetap setelah perintah tool lain: membatalkan tool lama dulu baru mulai wave.
       if (old.drawingWave != widget.drawingWave) _waveDrawingScript,
-      if (!listEquals(old.texts, widget.texts) &&
-          !listEquals(widget.texts, _lastReceivedTexts))
-        _textsScript,
+      if (_textGuard.shouldPush(old.texts, widget.texts)) _textsScript,
       if (old.isDrawingText != widget.isDrawingText)
         _drawingModeScript('Text', isDrawing: widget.isDrawingText),
       if (liveBar != null && old.liveBar?.close != liveBar.close)
@@ -580,7 +576,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
                   })
                   .where((Map<String, dynamic> m) => m.isNotEmpty)
                   .toList();
-              _lastReceivedHorizLines = List<Map<String, dynamic>>.from(updated);
+              _horizGuard.received(List<Map<String, dynamic>>.from(updated));
               widget.onHorizontalLinesChanged?.call(updated);
             }
             return null;
@@ -604,7 +600,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
                   .whereType<Map>()
                   .map((Map e) => Map<String, dynamic>.from(e))
                   .toList();
-              _lastReceivedTrendlines = List<Map<String, dynamic>>.from(updated);
+              _trendGuard.received(List<Map<String, dynamic>>.from(updated));
               widget.onTrendlinesChanged?.call(updated);
             }
             return null;

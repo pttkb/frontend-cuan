@@ -1,11 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../data/model/active_chart_indicator.dart';
 import '../data/model/indicator_line_style.dart';
 import 'persisted_favorites.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// State indikator teknikal di halaman chart TradingView (saham & IHSG).
+///
+/// Indikator aktif beserta pengaturannya disimpan di HP sekali untuk semua chart (kunci
+/// `chart.indicators`): orang yang memakai RSI biasanya ingin RSI di semua saham.
 ///
 /// [indicators] selalu diganti instance list baru setiap ada perubahan,
 /// supaya perbandingan old/new widget di `TvChartWidget` tetap akurat.
@@ -49,9 +55,49 @@ class ChartIndicatorsController extends ChangeNotifier {
     decode: (String name) => name,
   );
 
+  static const String _storageKey = 'chart.indicators';
+
+  /// Indikator sudah diubah sebelum data tersimpan selesai dimuat: data lama jangan menimpanya.
+  bool _hasLocalChanges = false;
+  bool _isDisposed = false;
+
   /// Favorit hanya dibaca saat sheet indikator dibuka, jadi selesai dimuat tidak perlu rebuild.
   ChartIndicatorsController() {
     _favorites.load();
+    _loadIndicators();
+  }
+
+  Future<void> _loadIndicators() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final String? raw = prefs.getString(_storageKey);
+    if (raw == null || _isDisposed || _hasLocalChanges) return;
+    final List<ActiveChartIndicator> saved = <ActiveChartIndicator>[];
+    try {
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is List) {
+        for (final Object? item in decoded) {
+          if (item is! Map<String, dynamic>) continue;
+          final ActiveChartIndicator? indicator = ActiveChartIndicator.fromStorageJson(item);
+          if (indicator != null) saved.add(indicator);
+        }
+      }
+    } on FormatException {
+      return;
+    }
+    if (saved.isEmpty) return;
+    _indicators = List<ActiveChartIndicator>.unmodifiable(saved);
+    notifyListeners();
+  }
+
+  /// Simpan daftar indikator sekarang (jarang berubah, jadi langsung ditulis).
+  void _changed() {
+    _hasLocalChanges = true;
+    final String encoded = jsonEncode(<Map<String, dynamic>>[
+      for (final ActiveChartIndicator i in _indicators) i.toStorageJson(),
+    ]);
+    SharedPreferences.getInstance().then(
+      (SharedPreferences prefs) => prefs.setString(_storageKey, encoded),
+    );
   }
 
   List<ActiveChartIndicator> get indicators => _indicators;
@@ -74,6 +120,7 @@ class ChartIndicatorsController extends ChangeNotifier {
     _indicators = List<ActiveChartIndicator>.unmodifiable(
       <ActiveChartIndicator>[..._indicators, created],
     );
+    _changed();
     notifyListeners();
   }
 
@@ -100,6 +147,7 @@ class ChartIndicatorsController extends ChangeNotifier {
       ],
     );
     if (_selectedId == id) _selectedId = null;
+    _changed();
     notifyListeners();
   }
 
@@ -115,6 +163,7 @@ class ChartIndicatorsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
     plotValues.dispose();
     super.dispose();
   }
@@ -126,6 +175,7 @@ class ChartIndicatorsController extends ChangeNotifier {
     _indicators = List<ActiveChartIndicator>.unmodifiable(
       <ActiveChartIndicator>[..._indicators]..[index] = indicator,
     );
+    _changed();
     notifyListeners();
   }
 

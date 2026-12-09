@@ -4,6 +4,32 @@ import 'package:flutter/material.dart';
 
 import '../controllers/chart_drawings_controller.dart';
 
+/// Hapus semua gambar lalu tawarkan "Urungkan" selama ±5 detik.
+///
+/// [context] dipakai untuk mencari ScaffoldMessenger, jadi ambil sebelum lembar/dialog ditutup.
+void clearDrawingsWithUndo(
+  BuildContext context,
+  ChartDrawingsController controller,
+) {
+  final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
+  final DrawingsSnapshot removed = controller.clearAll();
+  if (removed.isEmpty || messenger == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: const Text('Semua garis dihapus'),
+        duration: const Duration(seconds: 5),
+        // SnackBar dengan aksi tidak hilang sendiri kecuali persist: false
+        persist: false,
+        action: SnackBarAction(
+          label: 'Urungkan',
+          onPressed: () => controller.restore(removed),
+        ),
+      ),
+    );
+}
+
 enum _DrawingCategory {
   trend('TREND TOOLS'),
   gannFibonacci('GANN AND FIBONACCI'),
@@ -170,8 +196,10 @@ class _DrawingToolsSheetState extends State<DrawingToolsSheet> {
   }
 
   void _clearAllDrawings() {
+    // Ambil ScaffoldMessenger halaman chart sebelum lembar ini ditutup.
+    final BuildContext pageContext = Navigator.of(context).context;
     Navigator.of(context).pop();
-    widget.controller.clearAll();
+    clearDrawingsWithUndo(pageContext, widget.controller);
   }
 
   Map<_DrawingCategory, List<ChartDrawingTool>> _groupVisibleTools() {
@@ -895,8 +923,12 @@ class _DrawingToolbar extends StatelessWidget {
                                 ? const Color(0xFF636670)
                                 : const Color(0xFFBDBDBD)),
                     ),
-                    onPressed: hasDrawings ? controller.clearAll : null,
+                    onPressed: hasDrawings
+                        ? () => clearDrawingsWithUndo(context, controller)
+                        : null,
                   ),
+                  // Jarak dari tombol tutup supaya tidak salah tekan (≥ 12 dp).
+                  const SizedBox(width: 12),
 
                   // Close / Hide toolbar
                   IconButton(

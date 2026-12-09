@@ -28,7 +28,10 @@ class TradingViewChartPage extends StatefulWidget {
 
 class _TradingViewChartPageState extends State<TradingViewChartPage> {
   final ChartIndicatorsController _indicators = ChartIndicatorsController();
-  final ChartDrawingsController _drawings = ChartDrawingsController();
+  /// Gambar disimpan per simbol (ticker atau IHSG); indikator disimpan untuk semua chart.
+  late final ChartDrawingsController _drawings = ChartDrawingsController(
+    symbol: widget.source.symbol,
+  );
   late final Listenable _chartState = Listenable.merge(<Listenable>[
     _indicators,
     _drawings,

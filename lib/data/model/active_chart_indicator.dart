@@ -483,4 +483,171 @@ class ActiveChartIndicator {
     },
     if (type == 'macd') 'macd': macd.toJson(),
   };
+
+  // ===================== Penyimpanan di HP =====================
+  // Terpisah dari [toJson] (format kiriman ke chart JS: warna CSS, presisi jadi digit, sebagian
+  // field tidak ikut). Format simpan memuat SEMUA pengaturan, warna sebagai ARGB.
+
+  Map<String, dynamic> toStorageJson() => <String, dynamic>{
+    'v': 1,
+    'id': id,
+    'type': type,
+    'title': title,
+    'isVisible': isVisible,
+    'period': period,
+    'color': color?.toARGB32(),
+    'lineWidth': lineWidth,
+    'isLineVisible': isLineVisible,
+    'lineStyle': lineStyle,
+    'source': source,
+    'offset': offset,
+    'smoothingType': smoothingType,
+    'smoothingLength': smoothingLength,
+    'smoothingStyle': _lineToStorage(smoothingStyle),
+    'upperLevel': _levelToStorage(upperLevel),
+    'middleLevel': _levelToStorage(middleLevel),
+    'lowerLevel': _levelToStorage(lowerLevel),
+    'bandsFill': <String, dynamic>{
+      'color': bandsFill.color.toARGB32(),
+      'isVisible': bandsFill.isVisible,
+    },
+    'overboughtFill': _gradientToStorage(overboughtFill),
+    'oversoldFill': _gradientToStorage(oversoldFill),
+    'bollingerStyle': _lineToStorage(bollingerStyle),
+    'volumeGrowingColor': volumeGrowingColor.toARGB32(),
+    'volumeFallingColor': volumeFallingColor.toARGB32(),
+    'colorByPreviousClose': colorByPreviousClose,
+    'macd': <String, dynamic>{
+      'fastLength': macd.fastLength,
+      'slowLength': macd.slowLength,
+      'signalLength': macd.signalLength,
+      'oscillatorMaType': macd.oscillatorMaType,
+      'signalMaType': macd.signalMaType,
+      'histogram': <String, dynamic>{
+        'isVisible': macd.histogram.isVisible,
+        for (final MacdTrend trend in MacdTrend.values)
+          trend.name: macd.histogram.colorOf(trend).toARGB32(),
+      },
+      'signalStyle': _lineToStorage(macd.signalStyle),
+      'zeroLine': _levelToStorage(macd.zeroLine),
+    },
+    'bbStdDev': bbStdDev,
+    'precision': precision,
+    'labelsOnPriceScale': labelsOnPriceScale,
+    'valuesInStatusLine': valuesInStatusLine,
+    'inputsInStatusLine': inputsInStatusLine,
+    'plotType': plotType,
+    'priceLine': priceLine,
+  };
+
+  /// Kebalikan [toStorageJson]; null kalau datanya rusak atau bukan format ini.
+  static ActiveChartIndicator? fromStorageJson(Map<String, dynamic> json) {
+    try {
+      final Map<String, dynamic> m = json['macd'] as Map<String, dynamic>;
+      final Map<String, dynamic> h = m['histogram'] as Map<String, dynamic>;
+      final Map<String, dynamic> bands = json['bandsFill'] as Map<String, dynamic>;
+      return ActiveChartIndicator(
+        id: json['id'] as String,
+        type: json['type'] as String,
+        title: json['title'] as String,
+        isVisible: json['isVisible'] as bool,
+        period: json['period'] as int,
+        color: switch (json['color']) {
+          final int argb => Color(argb),
+          _ => null,
+        },
+        lineWidth: json['lineWidth'] as int,
+        isLineVisible: json['isLineVisible'] as bool,
+        lineStyle: json['lineStyle'] as int,
+        source: json['source'] as String,
+        offset: json['offset'] as int,
+        smoothingType: json['smoothingType'] as String,
+        smoothingLength: json['smoothingLength'] as int,
+        smoothingStyle: _lineFromStorage(json['smoothingStyle']),
+        upperLevel: _levelFromStorage(json['upperLevel']),
+        middleLevel: _levelFromStorage(json['middleLevel']),
+        lowerLevel: _levelFromStorage(json['lowerLevel']),
+        bandsFill: IndicatorFill(
+          color: Color(bands['color'] as int),
+          isVisible: bands['isVisible'] as bool,
+        ),
+        overboughtFill: _gradientFromStorage(json['overboughtFill']),
+        oversoldFill: _gradientFromStorage(json['oversoldFill']),
+        bollingerStyle: _lineFromStorage(json['bollingerStyle']),
+        volumeGrowingColor: Color(json['volumeGrowingColor'] as int),
+        volumeFallingColor: Color(json['volumeFallingColor'] as int),
+        colorByPreviousClose: json['colorByPreviousClose'] as bool,
+        macd: MacdSettings(
+          fastLength: m['fastLength'] as int,
+          slowLength: m['slowLength'] as int,
+          signalLength: m['signalLength'] as int,
+          oscillatorMaType: m['oscillatorMaType'] as String,
+          signalMaType: m['signalMaType'] as String,
+          histogram: MacdHistogramStyle(
+            isVisible: h['isVisible'] as bool,
+            growAbove: Color(h[MacdTrend.growAbove.name] as int),
+            fallAbove: Color(h[MacdTrend.fallAbove.name] as int),
+            growBelow: Color(h[MacdTrend.growBelow.name] as int),
+            fallBelow: Color(h[MacdTrend.fallBelow.name] as int),
+          ),
+          signalStyle: _lineFromStorage(m['signalStyle']),
+          zeroLine: _levelFromStorage(m['zeroLine']),
+        ),
+        bbStdDev: (json['bbStdDev'] as num).toDouble(),
+        precision: json['precision'] as String,
+        labelsOnPriceScale: json['labelsOnPriceScale'] as bool,
+        valuesInStatusLine: json['valuesInStatusLine'] as bool,
+        inputsInStatusLine: json['inputsInStatusLine'] as bool,
+        plotType: json['plotType'] as String,
+        priceLine: json['priceLine'] as bool,
+      );
+    } catch (_) {
+      return null; // TypeError dari cast: format lama/rusak, abaikan indikator ini
+    }
+  }
+
+  static Map<String, dynamic> _lineToStorage(IndicatorLineStyle s) => <String, dynamic>{
+    'color': s.color.toARGB32(),
+    'lineWidth': s.lineWidth,
+    'lineStyle': s.lineStyle,
+    'isVisible': s.isVisible,
+  };
+
+  static IndicatorLineStyle _lineFromStorage(Object? json) {
+    final Map<String, dynamic> j = json as Map<String, dynamic>;
+    return IndicatorLineStyle(
+      color: Color(j['color'] as int),
+      lineWidth: j['lineWidth'] as int,
+      lineStyle: j['lineStyle'] as int,
+      isVisible: j['isVisible'] as bool,
+    );
+  }
+
+  static Map<String, dynamic> _levelToStorage(IndicatorLevel l) => <String, dynamic>{
+    'value': l.value,
+    'style': _lineToStorage(l.style),
+  };
+
+  static IndicatorLevel _levelFromStorage(Object? json) {
+    final Map<String, dynamic> j = json as Map<String, dynamic>;
+    return IndicatorLevel(
+      value: (j['value'] as num).toDouble(),
+      style: _lineFromStorage(j['style']),
+    );
+  }
+
+  static Map<String, dynamic> _gradientToStorage(IndicatorGradientFill g) => <String, dynamic>{
+    'topColor': g.topColor.toARGB32(),
+    'bottomColor': g.bottomColor.toARGB32(),
+    'isVisible': g.isVisible,
+  };
+
+  static IndicatorGradientFill _gradientFromStorage(Object? json) {
+    final Map<String, dynamic> j = json as Map<String, dynamic>;
+    return IndicatorGradientFill(
+      topColor: Color(j['topColor'] as int),
+      bottomColor: Color(j['bottomColor'] as int),
+      isVisible: j['isVisible'] as bool,
+    );
+  }
 }

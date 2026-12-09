@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'persisted_favorites.dart';
 
@@ -21,7 +25,70 @@ enum ChartDrawingTool {
   };
 }
 
+/// Isi gambar pada satu waktu (untuk "Urungkan" setelah hapus semua).
+@immutable
+class DrawingsSnapshot {
+  const DrawingsSnapshot({
+    this.showFibonacci = false,
+    this.horizontalLines = const <Map<String, dynamic>>[],
+    this.trendlines = const <Map<String, dynamic>>[],
+    this.rectangles = const <Map<String, dynamic>>[],
+    this.waves = const <Map<String, dynamic>>[],
+    this.texts = const <Map<String, dynamic>>[],
+  });
+
+  final bool showFibonacci;
+  final List<Map<String, dynamic>> horizontalLines;
+  final List<Map<String, dynamic>> trendlines;
+  final List<Map<String, dynamic>> rectangles;
+  final List<Map<String, dynamic>> waves;
+  final List<Map<String, dynamic>> texts;
+
+  bool get isEmpty =>
+      !showFibonacci &&
+      horizontalLines.isEmpty &&
+      trendlines.isEmpty &&
+      rectangles.isEmpty &&
+      waves.isEmpty &&
+      texts.isEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'horizontalLines': horizontalLines,
+    'trendlines': trendlines,
+    'rectangles': rectangles,
+    'waves': waves,
+    'texts': texts,
+    'showFibonacci': showFibonacci,
+  };
+
+  /// Null kalau isinya bukan format yang dikenal.
+  static DrawingsSnapshot? fromJson(Object? json) {
+    if (json is! Map) return null;
+    List<Map<String, dynamic>> list(String key) {
+      final Object? value = json[key];
+      if (value is! List) return const <Map<String, dynamic>>[];
+      return List<Map<String, dynamic>>.unmodifiable(<Map<String, dynamic>>[
+        for (final Object? item in value)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ]);
+    }
+
+    return DrawingsSnapshot(
+      showFibonacci: json['showFibonacci'] == true,
+      horizontalLines: list('horizontalLines'),
+      trendlines: list('trendlines'),
+      rectangles: list('rectangles'),
+      waves: list('waves'),
+      texts: list('texts'),
+    );
+  }
+}
+
 /// State drawing tools di halaman chart TradingView (saham & IHSG).
+///
+/// Dengan [symbol], gambar disimpan di HP per simbol (kunci `chart.drawings.<SIMBOL>`) dan dimuat
+/// lagi saat chart simbol itu dibuka. Koordinatnya waktu & harga, jadi tetap berlaku di timeframe
+/// lain.
 ///
 /// Hanya satu tool yang bisa aktif menggambar dalam satu waktu ([activeTool]).
 /// List objek drawing selalu diganti instance baru setiap ada perubahan,
@@ -44,10 +111,80 @@ class ChartDrawingsController extends ChangeNotifier {
       );
   bool _isDisposed = false;
 
+  /// Kunci penyimpanan gambar; null = tidak disimpan.
+  final String? _storageKey;
+
+  /// Gambar sudah diubah sebelum data tersimpan selesai dimuat: data lama jangan menimpanya.
+  bool _hasLocalChanges = false;
+  Timer? _saveTimer;
+  static const Duration _saveDelay = Duration(milliseconds: 500);
+
   /// Favorit tampil di toolbar chart, jadi begitu selesai dimuat perlu rebuild.
-  ChartDrawingsController() {
+  ChartDrawingsController({String? symbol})
+    : _storageKey = symbol == null || symbol.trim().isEmpty
+          ? null
+          : 'chart.drawings.${symbol.trim().toUpperCase()}' {
     _favoriteTools.load().then((bool changed) {
       if (changed && !_isDisposed) notifyListeners();
+    });
+    _loadDrawings();
+  }
+
+  Future<void> _loadDrawings() async {
+    final String? key = _storageKey;
+    if (key == null) return;
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final String? raw = prefs.getString(key);
+    if (raw == null || _isDisposed || _hasLocalChanges) return;
+    DrawingsSnapshot? saved;
+    try {
+      saved = DrawingsSnapshot.fromJson(jsonDecode(raw));
+    } on FormatException {
+      saved = null;
+    }
+    if (saved == null || saved.isEmpty) return;
+    _apply(saved);
+    notifyListeners();
+  }
+
+  DrawingsSnapshot get _snapshot => DrawingsSnapshot(
+    showFibonacci: _showFibonacci,
+    horizontalLines: _horizontalLines,
+    trendlines: _trendlines,
+    rectangles: _rectangles,
+    waves: _waves,
+    texts: _texts,
+  );
+
+  void _apply(DrawingsSnapshot s) {
+    _showFibonacci = s.showFibonacci;
+    _horizontalLines = s.horizontalLines;
+    _trendlines = s.trendlines;
+    _rectangles = s.rectangles;
+    _waves = s.waves;
+    _texts = s.texts;
+  }
+
+  /// Isi gambar berubah: simpan sebentar lagi (perubahan beruntun cukup sekali tulis).
+  void _changed() {
+    _hasLocalChanges = true;
+    if (_storageKey == null) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(_saveDelay, _save);
+  }
+
+  void _save() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    final String? key = _storageKey;
+    if (key == null) return;
+    final DrawingsSnapshot snapshot = _snapshot;
+    SharedPreferences.getInstance().then((SharedPreferences prefs) {
+      if (snapshot.isEmpty) {
+        prefs.remove(key);
+      } else {
+        prefs.setString(key, jsonEncode(snapshot.toJson()));
+      }
     });
   }
 
@@ -86,7 +223,10 @@ class ChartDrawingsController extends ChangeNotifier {
 
   void startDrawing(ChartDrawingTool tool) {
     _activeTool = tool;
-    if (tool == ChartDrawingTool.fibonacci) _showFibonacci = true;
+    if (tool == ChartDrawingTool.fibonacci && !_showFibonacci) {
+      _showFibonacci = true;
+      _changed();
+    }
     notifyListeners();
   }
 
@@ -105,45 +245,66 @@ class ChartDrawingsController extends ChangeNotifier {
   }
 
   void deleteFibonacci() {
-    _showFibonacci = false;
+    if (_showFibonacci) {
+      _showFibonacci = false;
+      _changed();
+    }
     if (isDrawing(ChartDrawingTool.fibonacci)) _activeTool = null;
     notifyListeners();
   }
 
   void setHorizontalLines(List<Map<String, dynamic>> lines) {
+    final bool same = _sameDrawings(_horizontalLines, lines);
     _horizontalLines = List<Map<String, dynamic>>.unmodifiable(lines);
+    if (!same) _changed();
     _syncObjects(ChartDrawingTool.horizontalLine);
   }
 
   void setTrendlines(List<Map<String, dynamic>> lines) {
+    final bool same = _sameDrawings(_trendlines, lines);
     _trendlines = List<Map<String, dynamic>>.unmodifiable(lines);
+    if (!same) _changed();
     _syncObjects(ChartDrawingTool.trendline);
   }
 
   void setRectangles(List<Map<String, dynamic>> rectangles) {
+    final bool same = _sameDrawings(_rectangles, rectangles);
     _rectangles = List<Map<String, dynamic>>.unmodifiable(rectangles);
+    if (!same) _changed();
     _syncObjects(ChartDrawingTool.rectangle);
   }
 
   /// Wave baru hanya dikirim chart setelah selesai digambar, jadi mode gambar wave ikut berakhir.
   void setWaves(List<Map<String, dynamic>> waves) {
+    final bool same = _sameDrawings(_waves, waves);
     _waves = List<Map<String, dynamic>>.unmodifiable(waves);
+    if (!same) _changed();
     _syncObjects(drawingWave);
   }
 
   void setTexts(List<Map<String, dynamic>> texts) {
+    final bool same = _sameDrawings(_texts, texts);
     _texts = List<Map<String, dynamic>>.unmodifiable(texts);
+    if (!same) _changed();
     _syncObjects(ChartDrawingTool.text);
   }
 
-  void clearAll() {
+  /// Hapus semua gambar; hasilnya bisa dikembalikan lewat [restore] ("Urungkan").
+  DrawingsSnapshot clearAll() {
+    final DrawingsSnapshot before = _snapshot;
     _activeTool = null;
-    _showFibonacci = false;
-    _horizontalLines = const <Map<String, dynamic>>[];
-    _trendlines = const <Map<String, dynamic>>[];
-    _rectangles = const <Map<String, dynamic>>[];
-    _waves = const <Map<String, dynamic>>[];
-    _texts = const <Map<String, dynamic>>[];
+    _apply(const DrawingsSnapshot());
+    if (!before.isEmpty) _changed();
+    notifyListeners();
+    return before;
+  }
+
+  /// Kembalikan isi dari [clearAll]. Diam saja kalau controller sudah dibuang (halaman chart
+  /// ditutup sebelum "Urungkan" ditekan).
+  void restore(DrawingsSnapshot snapshot) {
+    if (_isDisposed) return;
+    _apply(snapshot);
+    _changed();
     notifyListeners();
   }
 
@@ -167,8 +328,16 @@ class ChartDrawingsController extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    // Perubahan yang belum sempat tersimpan (halaman ditutup < 500 ms setelah menggambar)
+    if (_saveTimer != null) _save();
     super.dispose();
   }
+
+  /// Chart mengirim daftar yang isinya sama (mis. daftar kosong saat baru siap): bukan perubahan.
+  static bool _sameDrawings(
+    List<Map<String, dynamic>> a,
+    List<Map<String, dynamic>> b,
+  ) => identical(a, b) || (a.isEmpty && b.isEmpty) || jsonEncode(a) == jsonEncode(b);
 
   /// Objek dari [tool] baru di-update oleh chart, jadi mode gambar tool itu diakhiri.
   void _syncObjects(ChartDrawingTool? tool) {
