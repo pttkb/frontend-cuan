@@ -1811,6 +1811,7 @@
     <script src="indicators.js"></script>
     <script src="wave_drawings.js"></script>
     <script src="text_drawings.js"></script>
+    <script src="layout_sync.js"></script>
 </head>
 
 <body>
@@ -2950,6 +2951,7 @@
                 showTextToolbar(selectedTextIndex);
             }
             renderFib();
+            drawingsLayoutSync.schedule();
         }
 
         function clearTexts() {
@@ -9010,6 +9012,23 @@
             initTrendlineToolbarEvents();
         }
 
+        // Skala harga baru menyesuaikan diri beberapa frame setelah data/gambar diset dari Flutter,
+        // tanpa event yang memicu renderFib; tanpa ini gambar tersimpan tergambar di posisi skala
+        // lama sampai chart disentuh. Lihat layout_sync.js.
+        const drawingsLayoutSync = LayoutSync.createLayoutSync({
+            requestFrame: (cb) => requestAnimationFrame(cb),
+            cancelFrame: (id) => cancelAnimationFrame(id),
+            probe: () => {
+                const series = candleSeries || areaSeries;
+                if (!series || !rawCandlesData || rawCandlesData.length === 0) return null;
+                const price = rawCandlesData[rawCandlesData.length - 1].close;
+                const a = series.priceToCoordinate(price);
+                const b = series.priceToCoordinate(price * 1.1);
+                return a === null || b === null ? null : a + '|' + b;
+            },
+            render: () => renderFib(),
+        });
+
         function renderFib() {
             const canvas = document.getElementById('fib-canvas');
             if (!canvas) return;
@@ -10233,6 +10252,7 @@
                 showHorizontalLineToolbar(selectedHorizontalLineIndex);
             }
             renderFib();
+            drawingsLayoutSync.schedule();
         }
 
         function clearHorizontalLines() {
@@ -10302,6 +10322,7 @@
                 showTrendlineToolbar(selectedTrendlineIndex);
             }
             renderFib();
+            drawingsLayoutSync.schedule();
         }
 
         function clearTrendlines() {
@@ -10364,6 +10385,7 @@
                 showRectangleToolbar(selectedRectangleIndex);
             }
             renderFib();
+            drawingsLayoutSync.schedule();
         }
 
         function clearRectangles() {
@@ -10449,6 +10471,7 @@
                 showWaveToolbar(selectedWaveIndex);
             }
             renderFib();
+            drawingsLayoutSync.schedule();
         }
 
         function clearWaves() {
@@ -11564,6 +11587,7 @@
             refreshActiveIndicatorsData();
             chart.timeScale().fitContent();
             renderFib();
+            drawingsLayoutSync.schedule();
         }
 
         function updateBar(barInput) {
