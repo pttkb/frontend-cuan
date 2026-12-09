@@ -204,8 +204,8 @@ class VblProvider extends ChangeNotifier {
   /// Progres baru tersimpan (Lessons menyimpan tiap 10 detik): kartu ikut maju.
   /// Playlist sama → dihitung dari daftar part yang ada, tanpa memuat ulang.
   void _syncContinue(VblProgressLatestResponse l) {
-    if (_continueSeq == 0)
-      return; // kartu belum pernah dimuat (Modul belum dibuka)
+    // kartu belum pernah dimuat (Modul belum dibuka)
+    if (_continueSeq == 0) return;
     final d = _continueDetail;
     if (d != null && d.playlistId == l.playlistId) {
       _continueSeq++; // jawaban fetch yang masih jalan sudah lebih lama
