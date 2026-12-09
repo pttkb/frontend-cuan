@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
 import 'package:cuan_app/components/chart_status_view.dart';
+import 'package:cuan_app/components/freshness_label.dart';
+import 'package:cuan_app/components/watchlist_empty_state.dart';
+import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
@@ -12,6 +15,7 @@ import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/idx_session.dart';
+import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:cuan_app/components/live_price.dart';
@@ -256,10 +260,7 @@ class _HomePageState extends State<HomePage>
             // (GlobalSearchPage lama: saham dibuka ke Key Statistics & journal ke rute
             // '/journal_detail' yang tidak terdaftar -> error.)
             onPressed: () {
-              Navigator.push(
-                context,
-                searchRoute(),
-              );
+              Navigator.push(context, searchRoute());
             },
           ),
           IconButton(
@@ -481,6 +482,18 @@ class _HomePageState extends State<HomePage>
                                     ),
                                 ],
                               ),
+                              if (hasData)
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: FreshnessLabel(
+                                    offline: p.ihsgStatus == LiveStatus.offline,
+                                    compute: (DateTime now) => freshnessLabel(
+                                      status: p.ihsgStatus,
+                                      stamp: p.ihsgStamp,
+                                      nowUtc: now,
+                                    ),
+                                  ),
+                                ),
                               const SizedBox(height: 8),
                               SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
@@ -607,6 +620,21 @@ class _HomePageState extends State<HomePage>
                   loading: p.loadingWatch,
                   error: p.errWatch,
                   data: p.watchlist,
+                  // null = belum ada tick sama sekali: baris label tidak dipasang
+                  captionWidget:
+                      p.watchlistStampNow(DateTime.now().toUtc()) == null
+                      ? null
+                      : FreshnessLabel(
+                          offline: p.watchStatus == LiveStatus.offline,
+                          compute: (DateTime now) => freshnessLabel(
+                            status: p.watchStatus,
+                            stamp: p.watchlistStampNow(now),
+                            nowUtc: now,
+                          ),
+                        ),
+                  empty: WatchlistEmptyState(
+                    onSearch: () => Navigator.push(context, searchRoute()),
+                  ),
                   onRefresh: () async {
                     await p.fetchWatchlist(force: true);
                   },
@@ -728,6 +756,8 @@ class _TabList extends StatefulWidget {
   final List<StockListItem>? data;
   final Future<void> Function() onRefresh;
   final String? caption;
+  final Widget? captionWidget;
+  final Widget? empty;
   final bool foreign;
   const _TabList({
     required this.loading,
@@ -735,6 +765,8 @@ class _TabList extends StatefulWidget {
     required this.data,
     required this.onRefresh,
     this.caption,
+    this.captionWidget,
+    this.empty,
     this.foreign = false,
   });
 
@@ -754,6 +786,8 @@ class _TabListState extends State<_TabList> {
       data: widget.data,
       onRefresh: widget.onRefresh,
       caption: widget.caption,
+      captionWidget: widget.captionWidget,
+      empty: widget.empty,
       foreign: widget.foreign,
       stagger: _stagger,
     );
@@ -770,6 +804,12 @@ class _TabListBody extends StatelessWidget {
   /// Keterangan di atas daftar, mis. "Data penutupan 27 Okt 2026" (null = tidak ditampilkan).
   final String? caption;
 
+  /// Pengganti [caption] yang berupa widget, mis. label kesegaran harga Watchlist.
+  final Widget? captionWidget;
+
+  /// Tampilan saat daftar sudah dimuat tapi kosong (null = teks "Data kosong").
+  final Widget? empty;
+
   /// true = tab Net Foreign: kolom kanan menampilkan net asing (Rp) di atas harga.
   final bool foreign;
   const _TabListBody({
@@ -779,6 +819,8 @@ class _TabListBody extends StatelessWidget {
     required this.data,
     required this.onRefresh,
     this.caption,
+    this.captionWidget,
+    this.empty,
     this.foreign = false,
   });
 
@@ -817,9 +859,35 @@ class _TabListBody extends StatelessWidget {
       ),
     );
 
+    // Daftar sudah dimuat (data != null) dan kosong: tampilan kosong khusus, tanpa header kolom.
+    final bool showEmpty =
+        empty != null &&
+        data != null &&
+        items.isEmpty &&
+        !loading &&
+        error == null;
+    final Widget? captionRow = captionWidget != null
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: captionWidget,
+          )
+        : caption != null
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              caption!,
+              style: t.labelSmall?.copyWith(
+                color: cs.onSurface.withOpacity(.6),
+              ),
+            ),
+          )
+        : null;
+
     // Cell status (loading / error / empty)
     Widget statusCell() {
-      if (loading && items.isEmpty) {
+      // Tab dengan tampilan kosong khusus: belum dimuat (null) = masih memuat, jangan sempat
+      // menampilkan "kosong" sebelum permintaan pertama berjalan.
+      if ((loading || (empty != null && data == null)) && items.isEmpty) {
         return Semantics(
           label: 'Memuat daftar saham',
           child: Shimmer(
@@ -977,45 +1045,40 @@ class _TabListBody extends StatelessWidget {
 
     return CuanRefresh(
       onRefresh: onRefresh,
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        itemCount:
-            (caption == null ? 0 : 1) +
-            1 /* header */ +
-            (items.isEmpty ? 1 : items.length),
-        // Baris (dan garisnya) muncul bertahap saat data pertama tampil.
-        separatorBuilder: (_, i) {
-          final row = i - 1 - (caption == null ? 0 : 1);
-          return StaggerIn(
-            index: row < 0 ? 0 : row,
-            animate: row >= 0 && stagger.shouldAnimate(row),
-            child: const Divider(height: 1),
-          );
-        },
-        itemBuilder: (_, i) {
-          if (caption != null) {
-            if (i == 0) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Text(
-                  caption!,
-                  style: t.labelSmall?.copyWith(
-                    color: cs.onSurface.withOpacity(.6),
-                  ),
-                ),
-              );
-            }
-            i -= 1;
-          }
-          if (i == 0) return header();
-          if (items.isEmpty) return statusCell();
-          return StaggerIn(
-            index: i - 1,
-            animate: stagger.shouldAnimate(i - 1),
-            child: row(items[i - 1]),
-          );
-        },
-      ),
+      child: showEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: <Widget>[?captionRow, empty!],
+            )
+          : ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              itemCount:
+                  (captionRow == null ? 0 : 1) +
+                  1 /* header */ +
+                  (items.isEmpty ? 1 : items.length),
+              // Baris (dan garisnya) muncul bertahap saat data pertama tampil.
+              separatorBuilder: (_, i) {
+                final row = i - 1 - (captionRow == null ? 0 : 1);
+                return StaggerIn(
+                  index: row < 0 ? 0 : row,
+                  animate: row >= 0 && stagger.shouldAnimate(row),
+                  child: const Divider(height: 1),
+                );
+              },
+              itemBuilder: (_, i) {
+                if (captionRow != null) {
+                  if (i == 0) return captionRow;
+                  i -= 1;
+                }
+                if (i == 0) return header();
+                if (items.isEmpty) return statusCell();
+                return StaggerIn(
+                  index: i - 1,
+                  animate: stagger.shouldAnimate(i - 1),
+                  child: row(items[i - 1]),
+                );
+              },
+            ),
     );
   }
 }
