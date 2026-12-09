@@ -106,6 +106,7 @@ class JournalFeedList extends StatelessWidget {
     required this.emptyMessage,
     this.shrinkWrap = false,
     this.padding = EdgeInsets.zero,
+    this.pending = false,
   });
 
   final JournalFeed feed;
@@ -114,10 +115,13 @@ class JournalFeedList extends StatelessWidget {
   final bool shrinkWrap;
   final EdgeInsetsGeometry padding;
 
+  /// Permintaan akan dikirim (mis. jeda ketik): tampil memuat, bukan kosong.
+  final bool pending;
+
   @override
   Widget build(BuildContext context) {
     final List<Widget> children;
-    if (feed.loading && feed.items.isEmpty) {
+    if ((feed.loading || pending) && feed.items.isEmpty) {
       children = [
         const SkeletonList(
           count: 5,

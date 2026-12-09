@@ -125,7 +125,7 @@ class _ResearchPageState extends State<ResearchPage> {
     // Balik dari konten (mungkin habis beli journal / jadi member): refresh status kunci di list
     if (!mounted) return;
     context.read<JournalsProvider>().fetchList();
-    if (_search.query != null) _search.reload();
+    _search.refresh(); // hasil cari tetap, status kunci diperbarui
   }
 
   @override
@@ -231,7 +231,11 @@ class _ResearchPageState extends State<ResearchPage> {
           const SizedBox(height: 14),
 
           if (_keyword.isNotEmpty)
-            _SearchResults(feed: _search, onOpen: (item) => _openContent(item))
+            _SearchResults(
+              feed: _search,
+              keyword: _keyword,
+              onOpen: (item) => _openContent(item),
+            )
           else ...[
             // All Classes
             _SectionTitle(
@@ -551,8 +555,13 @@ class _SectionTitle extends StatelessWidget {
 
 /// Hasil cari dari server: daftar ke bawah + "Muat lebih banyak".
 class _SearchResults extends StatelessWidget {
-  const _SearchResults({required this.feed, required this.onOpen});
+  const _SearchResults({
+    required this.feed,
+    required this.keyword,
+    required this.onOpen,
+  });
   final JournalFeed feed;
+  final String keyword;
   final ValueChanged<ResearchItem> onOpen;
 
   @override
@@ -561,6 +570,8 @@ class _SearchResults extends StatelessWidget {
     builder: (context, _) => JournalFeedList(
       feed: feed,
       shrinkWrap: true,
+      // kata kunci belum dikirim (jeda ketik 400 ms): belum ada hasil untuk dinilai
+      pending: feed.query?.search != keyword,
       onOpen: onOpen,
       emptyTitle: 'Tidak ditemukan',
       emptyMessage: 'Coba kata kunci lain atau pilih tab lain.',

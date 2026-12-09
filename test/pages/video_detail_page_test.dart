@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cuan_app/data/core/token_storage.dart';
 import 'package:cuan_app/data/model/lesson.dart';
 import 'package:cuan_app/pages/screen/lessons_page.dart';
@@ -89,5 +91,34 @@ void main() {
     );
     expect(svc.progressCalls, 1);
     expect(find.bySemanticsLabel(_done), findsOneWidget);
+  });
+
+  testWidgets('daftar part: part playlist lain tidak tampil selama memuat', (
+    t,
+  ) async {
+    final svc = FakeVblService(videos: [part('o1', 1, title: 'Part lain')]);
+    final vbl = VblProvider(svc);
+    await vbl.fetchDetail('lain'); // playlist yang dibuka sebelumnya
+    svc.videos = [part('v1', 1)];
+    final gate = svc.detailGate = Completer<void>();
+
+    await t.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: vbl),
+          ChangeNotifierProvider(create: (_) => AuthProvider(TokenStorage())),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const VideoListPage(lesson: _lesson, playlistId: 'pl'),
+        ),
+      ),
+    );
+    await _frames(t, 200);
+    expect(find.textContaining('Part lain', findRichText: true), findsNothing);
+
+    gate.complete();
+    await _frames(t, 200);
+    expect(find.textContaining('Video v1', findRichText: true), findsOneWidget);
   });
 }

@@ -42,11 +42,15 @@ class JournalFeed extends ChangeNotifier {
   String? get error => _error;
   bool get hasMore => _next != null;
 
-  Future<JournalListResponse> _fetch(JournalQuery q, String? cursor) => _svc.list(
+  Future<JournalListResponse> _fetch(
+    JournalQuery q,
+    String? cursor, {
+    int? limit,
+  }) => _svc.list(
     filter: q.filter,
     search: q.search,
     paid: q.paid,
-    limit: pageSize,
+    limit: limit ?? pageSize,
     cursor: cursor,
   );
 
@@ -105,6 +109,25 @@ class JournalFeed extends ChangeNotifier {
   Future<void> reload() async {
     final q = _query;
     if (q != null) await load(q);
+  }
+
+  /// Perbarui item yang sedang tampil tanpa mengosongkan daftar (mis. kembali
+  /// dari isi journal, mungkin habis beli): posisi gulir dan halaman yang
+  /// sudah dimuat tetap. Gagal → diam, daftar lama tetap.
+  Future<void> refresh() async {
+    final q = _query;
+    if (q == null || _loading) return;
+    final seq = _seq;
+    final limit = _items.length.clamp(pageSize, 100); // batas backend 100
+    try {
+      final r = await _fetch(q, null, limit: limit);
+      if (seq != _seq) return;
+      final fresh = {for (final it in r.items) it.journalId: it};
+      _items = [for (final it in _items) fresh[it.journalId] ?? it];
+      notifyListeners();
+    } catch (_) {
+      // daftar lama tetap tampil; status kunci diperbarui saat muat berikutnya
+    }
   }
 
   /// Kosongkan daftar; permintaan yang masih berjalan dibuang.

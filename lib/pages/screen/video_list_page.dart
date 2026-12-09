@@ -37,7 +37,11 @@ class _VideoListPageState extends State<VideoListPage> {
     final cs = t.colorScheme;
     final p = context.watch<VblProvider>();
 
-    final VblPlaylistDetailResponse? d = p.detail;
+    // `detail` dipakai bersama: abaikan milik playlist lain (masih termuat
+    // selama playlist ini diambil), kalau tidak part-nya bisa dibuka dengan
+    // playlistId yang salah dan progres gagal tersimpan.
+    final VblPlaylistDetailResponse? d =
+        p.detail?.playlistId == widget.playlistId ? p.detail : null;
     final progress = p.playlistProgressData;
     final doneIds = progress?.playlistId == widget.playlistId
         ? progress!.completedVideoIds
@@ -49,7 +53,7 @@ class _VideoListPageState extends State<VideoListPage> {
       appBar: AppBar(title: const Text('List video'), centerTitle: false),
       body: Builder(
         builder: (_) {
-          if (loading && d == null) {
+          if (d == null && (loading || error == null)) {
             return const SkeletonList(
               label: 'Memuat video',
               item: ListTileSkeleton(

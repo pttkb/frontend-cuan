@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/data/model/journal_models.dart';
 import 'package:cuan_app/data/services/checkout_service.dart';
 import 'package:cuan_app/data/services/journals_service.dart';
@@ -5,6 +6,7 @@ import 'package:cuan_app/data/services/qris_service.dart';
 import 'package:cuan_app/pages/screen/journal_list_page.dart';
 import 'package:cuan_app/pages/screen/research_content_page.dart';
 import 'package:cuan_app/pages/screen/research_page.dart';
+import 'package:cuan_app/providers/journal_feed.dart';
 import 'package:cuan_app/providers/journals_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
@@ -70,7 +72,9 @@ void main() {
       final svc = _svc();
       await t.pumpWidget(_app(svc, const ResearchPage()));
       await _frames(t, 300);
-      await t.tap(find.text('Research').first); // chip tab (kartu juga berlabel Research)
+      await t.tap(
+        find.text('Research').first,
+      ); // chip tab (kartu juga berlabel Research)
       await t.pump();
 
       await t.enterText(find.byType(TextField), 'saham');
@@ -109,7 +113,9 @@ void main() {
     final svc = _svc();
     await t.pumpWidget(_app(svc, const ResearchPage()));
     await _frames(t, 300);
-    await t.tap(find.text('Research').first); // chip tab (kartu juga berlabel Research)
+    await t.tap(
+      find.text('Research').first,
+    ); // chip tab (kartu juga berlabel Research)
     await t.pump();
 
     final seeAll = find.byKey(const ValueKey('see-all-premium'));
@@ -153,5 +159,49 @@ void main() {
       findsNothing,
     );
     expect(find.textContaining(' of '), findsNothing);
+  });
+
+  testWidgets('Lihat semua: kembali dari isi journal, daftar tidak dikosongkan', (
+    t,
+  ) async {
+    final svc = FakeJournalsService();
+    // hanya halaman pertama dijawab; refresh sesudah kembali dibiarkan menunggu
+    svc.autoReply = (c) => svc.calls.length == 1
+        ? JournalListResponse(items: [journal('f1', title: 'Riset gratis')])
+        : null;
+    await t.pumpWidget(
+      _app(
+        svc,
+        const JournalListPage(title: 'Free', query: JournalQuery(paid: false)),
+      ),
+    );
+    await _frames(t, 300);
+    await t.tap(find.text('Riset gratis'));
+    await _frames(t, 800);
+    expect(find.byType(ResearchContentPage), findsOneWidget);
+
+    t.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await _frames(t, 800);
+    expect(find.byType(ResearchContentPage), findsNothing);
+    // item lama tetap tampil selama status kuncinya diperbarui
+    expect(find.text('Riset gratis'), findsOneWidget);
+    final free = svc.calls.where((c) => c.paid == false).toList();
+    expect(free.length, 2); // halaman pertama + refresh
+    expect(free.last.cursor, isNull);
+  });
+
+  testWidgets('selama jeda ketik: memuat, bukan "Tidak ditemukan"', (t) async {
+    final svc = _svc();
+    await t.pumpWidget(_app(svc, const ResearchPage()));
+    await _frames(t, 300);
+    await t.enterText(find.byType(TextField), 'saham');
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('Tidak ditemukan'), findsNothing);
+    expect(find.byType(SkeletonList), findsOneWidget);
+
+    await t.pump(const Duration(milliseconds: 400)); // pencarian terkirim
+    svc.reply(svc.calls.length - 1, []);
+    await t.pump();
+    expect(find.text('Tidak ditemukan'), findsOneWidget);
   });
 }

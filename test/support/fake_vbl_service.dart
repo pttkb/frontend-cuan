@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/data/services/vbl_service.dart';
 import 'package:dio/dio.dart';
@@ -27,9 +29,13 @@ class FakeVblService implements VblService {
 
   int progressCalls = 0, detailCalls = 0;
 
+  /// Kalau diisi, detail playlist baru dijawab setelah gerbang ini selesai.
+  Completer<void>? detailGate;
+
   @override
   Future<VblPlaylistDetailResponse> playlistDetail(String playlistId) async {
     detailCalls++;
+    await detailGate?.future;
     return VblPlaylistDetailResponse(
       playlistId: playlistId,
       title: playlistTitle,

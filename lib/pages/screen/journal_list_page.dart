@@ -39,7 +39,7 @@ class _JournalListPageState extends State<JournalListPage> {
     await openJournalContent(context, item);
     // kembali (mungkin habis beli journal / jadi member): perbarui status kunci
     if (!mounted) return;
-    _feed.reload();
+    _feed.refresh(); // daftar dan posisi gulir tetap
     context.read<JournalsProvider>().fetchList();
   }
 
