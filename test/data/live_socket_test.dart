@@ -88,6 +88,33 @@ void main() {
     socket.close();
   });
 
+  testWidgets('percobaan yang tidak dijawab 10 detik ditutup lalu dicoba lagi', (
+    WidgetTester tester,
+  ) async {
+    // Server tidak bisa dijangkau: connect menggantung (di emulator ±130 detik), bukan ditolak.
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+
+    await wait(tester, 9);
+    expect(connect.sockets.length, 1);
+    expect(connect.sockets.first.closedByClient, isFalse);
+    await wait(tester, 1);
+    expect(connect.sockets.first.closedByClient, isTrue);
+    expect(socket.status.value, LiveStatus.offline);
+
+    await wait(tester, 1); // jeda pertama
+    expect(connect.sockets.length, 2);
+    connect.last.accept();
+    await tester.pump();
+    expect(socket.status.value, LiveStatus.connected);
+
+    // Koneksi yang sudah tersambung tidak ikut diputus batas waktu itu.
+    await wait(tester, 15);
+    expect(connect.sockets.length, 2);
+    expect(connect.last.closedByClient, isFalse);
+    socket.close();
+  });
+
   testWidgets('offline hanya setelah 5 detik tidak tersambung',
       (WidgetTester tester) async {
     final FakeConnector connect = FakeConnector();

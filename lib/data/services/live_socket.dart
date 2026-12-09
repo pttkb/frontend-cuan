@@ -22,6 +22,9 @@ typedef LiveSocketFactory = LiveSocket Function(Uri uri);
 /// - Putus/gagal -> coba lagi dengan jeda [backoffSeconds]; jeda kembali ke awal setelah
 ///   pesan pertama diterima (bukan sekadar tersambung: server yang menerima lalu langsung
 ///   menutup tetap kena jeda yang makin panjang).
+/// - Percobaan yang tidak dijawab dalam [connectTimeout] dianggap gagal. Tanpa ini satu
+///   percobaan ke server yang tidak terjangkau menggantung ±2 menit (batas TCP OS) dan
+///   menahan semua coba ulang.
 /// - App ke background -> koneksi ditutup; kembali -> langsung menyambung tanpa jeda.
 /// - Tidak memanggil Invezgo apa pun: server hanya membaca DB dan cache-nya sendiri.
 class LiveSocket with WidgetsBindingObserver {
@@ -35,6 +38,7 @@ class LiveSocket with WidgetsBindingObserver {
 
   static const List<int> backoffSeconds = <int>[1, 2, 4, 8, 16, 30];
   static const Duration offlineAfter = Duration(seconds: 5);
+  static const Duration connectTimeout = Duration(seconds: 10);
 
   final Uri uri;
   final WebSocketConnector _connect;
@@ -48,6 +52,7 @@ class LiveSocket with WidgetsBindingObserver {
   StreamSubscription<dynamic>? _sub;
   Timer? _retryTimer;
   Timer? _offlineTimer;
+  Timer? _connectTimer;
   int _attempt = 0;
   int _generation = 0;
   bool _paused = false;
@@ -72,6 +77,7 @@ class LiveSocket with WidgetsBindingObserver {
       return;
     }
     _channel = channel;
+    _connectTimer = Timer(connectTimeout, () => _onLost(gen));
     channel.ready.then(
       (_) {
         if (gen == _generation) _markConnected();
@@ -103,6 +109,8 @@ class LiveSocket with WidgetsBindingObserver {
   }
 
   void _markConnected() {
+    _connectTimer?.cancel();
+    _connectTimer = null;
     _offlineTimer?.cancel();
     _offlineTimer = null;
     _status.value = LiveStatus.connected;
@@ -132,6 +140,8 @@ class LiveSocket with WidgetsBindingObserver {
   /// Menutup koneksi aktif tanpa menjadwalkan apa pun; callback koneksi lama diabaikan.
   void _teardown() {
     _generation++;
+    _connectTimer?.cancel();
+    _connectTimer = null;
     _sub?.cancel();
     _sub = null;
     _channel?.sink.close(ws_status.normalClosure);
