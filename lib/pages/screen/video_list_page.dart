@@ -1,8 +1,8 @@
-import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/lesson.dart';
 import 'package:cuan_app/data/model/vbl_models.dart';
 import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/pages/screen/lessons_nav.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,7 +10,7 @@ class VideoListPage extends StatefulWidget {
   const VideoListPage({
     super.key,
     required this.lesson,
-    required this.playlistId,   // ← pakai ini untuk fetch API
+    required this.playlistId, // ← pakai ini untuk fetch API
   });
 
   final Lesson lesson;
@@ -61,9 +61,9 @@ class _VideoListPageState extends State<VideoListPage> {
                   Text(error, style: TextStyle(color: cs.error)),
                   const SizedBox(height: 8),
                   OutlinedButton(
-                    onPressed: () => context
-                        .read<VblProvider>()
-                        .fetchDetail(widget.playlistId),
+                    onPressed: () => context.read<VblProvider>().fetchDetail(
+                      widget.playlistId,
+                    ),
                     child: const Text('Coba lagi'),
                   ),
                 ],
@@ -81,22 +81,13 @@ class _VideoListPageState extends State<VideoListPage> {
 
               return InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () {
-                  // Arahkan ke player / lessons dengan playlistId + videoId
-                  Navigator.pushNamed(
-                    context,
-                    AppRoutes.lessons,
-                    arguments: {
-                      'lesson': widget.lesson,          // masih dipakai UI
-                      'part': v.sequence,                // urutan dari API
-                      'playlistId': widget.playlistId,   // ← penting
-                      'videoId': v.videoId,              // ← penting
-                      // opsional: progress kalau kamu punya
-                      // 'position': Duration(seconds: ...),
-                      'duration': Duration(seconds: v.duration),
-                    },
-                  );
-                },
+                // Lessons/daftar part yang terbuka dibuang dulu: pindah part tidak menumpuk.
+                onTap: () => openLessonPart(
+                  context,
+                  lesson: widget.lesson,
+                  playlistId: widget.playlistId,
+                  video: v,
+                ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -109,11 +100,17 @@ class _VideoListPageState extends State<VideoListPage> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            Image.network(v.thumbnail ?? widget.lesson.cover, fit: BoxFit.cover),
+                            Image.network(
+                              v.thumbnail ?? widget.lesson.cover,
+                              fit: BoxFit.cover,
+                            ),
                             Container(color: Colors.black.withOpacity(.25)),
                             const Center(
-                              child: Icon(Icons.play_arrow_rounded,
-                                  size: 36, color: Colors.white),
+                              child: Icon(
+                                Icons.play_arrow_rounded,
+                                size: 36,
+                                color: Colors.white,
+                              ),
                             ),
                           ],
                         ),
@@ -148,11 +145,13 @@ class _VideoListPageState extends State<VideoListPage> {
 
                     // durasi kecil di kanan (opsional)
                     const SizedBox(width: 8),
-                    Text(_fmtDuration(v.duration),
-                        style: t.textTheme.labelMedium?.copyWith(
-                          color: cs.onSurface.withOpacity(.7),
-                          fontWeight: FontWeight.w600,
-                        )),
+                    Text(
+                      _fmtDuration(v.duration),
+                      style: t.textTheme.labelMedium?.copyWith(
+                        color: cs.onSurface.withOpacity(.7),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               );

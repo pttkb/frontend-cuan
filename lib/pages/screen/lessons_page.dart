@@ -10,6 +10,9 @@ import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/hero_cover.dart';
+import 'package:cuan_app/components/next_part_button.dart';
+import 'package:cuan_app/pages/screen/lessons_nav.dart';
+import 'package:cuan_app/utils/playlist_parts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -58,8 +61,22 @@ class _LessonsPageState extends State<LessonsPage> {
   void initState() {
     // TODO: implement initState
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initVideo());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initVideo();
+      // Daftar part (judul video + part berikutnya). Sudah ada kalau datang dari
+      // detail playlist yang sama; dari kartu Lanjutkan perlu diambil dulu.
+      final vbl = context.read<VblProvider>();
+      if (vbl.detail?.playlistId != widget.playlistId) {
+        vbl.fetchDetail(widget.playlistId);
+      }
+    });
   }
+
+  void _openAllParts() => Navigator.pushNamed(
+    context,
+    AppRoutes.listVideo,
+    arguments: {'lesson': widget.lesson, 'playlistId': widget.playlistId},
+  );
 
   // Ambil video + progress lalu siapkan player. Dipanggil lagi setelah user jadi member.
   Future<void> _initVideo() async {
@@ -294,6 +311,15 @@ class _LessonsPageState extends State<LessonsPage> {
 
     final locked = p.videoLocked;
 
+    // Daftar part playlist ini (abaikan milik playlist lain).
+    final playlist = p.detail?.playlistId == widget.playlistId
+        ? p.detail
+        : null;
+    final currentPart = playlist?.videos
+        .where((v) => v.videoId == widget.videoId)
+        .firstOrNull;
+    final videoTitle = currentPart?.title ?? '';
+
     // ======= Area pemutar 16:9, TETAP di atas (tidak ikut tergulir) =======
     // Kalau pemutar ada di dalam ListView, begitu tergulir keluar layar widget-nya
     // dibuang dan WebView YouTube ikut hancur -> video berhenti. Di luar ListView
@@ -389,11 +415,28 @@ class _LessonsPageState extends State<LessonsPage> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const TextSpan(text: '| '),
-                TextSpan(text: widget.lesson.title),
+                TextSpan(text: videoTitle.isNotEmpty ? '· ' : '| '),
+                TextSpan(
+                  text: videoTitle.isNotEmpty
+                      ? videoTitle
+                      : widget.lesson.title,
+                ),
               ],
             ),
           ),
+          if (videoTitle.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              playlist?.title.isNotEmpty == true
+                  ? playlist!.title
+                  : widget.lesson.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.textTheme.bodySmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
+          ],
 
           const SizedBox(height: 16),
 
@@ -459,16 +502,7 @@ class _LessonsPageState extends State<LessonsPage> {
               ),
               const SizedBox(width: 12),
               IconButton.filledTonal(
-                onPressed: () {
-                  Navigator.pushNamed(
-                    context,
-                    AppRoutes.listVideo,
-                    arguments: {
-                      'lesson': widget.lesson,
-                      'playlistId': widget.playlistId,
-                    },
-                  );
-                },
+                onPressed: _openAllParts,
                 icon: const Icon(Icons.list_alt),
                 tooltip: 'All Parts',
               ),
@@ -481,6 +515,25 @@ class _LessonsPageState extends State<LessonsPage> {
               style: t.textTheme.bodySmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
+            ),
+          ],
+          // Part berikutnya: hanya lewat tombol, video tidak pindah sendiri.
+          if (playlist != null) ...[
+            const SizedBox(height: 16),
+            Builder(
+              builder: (context) {
+                final next = nextPart(playlist.videos, widget.videoId);
+                return NextPartButton(
+                  next: next,
+                  onNext: () => openLessonPart(
+                    context,
+                    lesson: widget.lesson,
+                    playlistId: widget.playlistId,
+                    video: next!,
+                  ),
+                  onAllParts: _openAllParts,
+                );
+              },
             ),
           ],
         ],
