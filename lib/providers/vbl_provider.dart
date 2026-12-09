@@ -1,8 +1,11 @@
 // lib/providers/vbl_provider.dart
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:cuan_app/data/services/vbl_service.dart';
 import 'package:cuan_app/data/model/vbl_models.dart';
+import 'package:cuan_app/utils/playlist_parts.dart';
 
 class VblProvider extends ChangeNotifier {
   final VblService _svc;
@@ -171,6 +174,47 @@ class VblProvider extends ChangeNotifier {
     }
   }
 
+  /* ========= LANJUTKAN MENONTON (kartu di Modul) ========= */
+  /// Part yang dilanjutkan dari progres terakhir; `null` = kartu tidak tampil.
+  ContinueTarget? continueWatching;
+
+  /// Daftar part milik kartu. Sengaja terpisah dari [detail] (playlist yang
+  /// sedang dibuka user).
+  VblPlaylistDetailResponse? _continueDetail;
+  int _continueSeq = 0; // jawaban yang kalah cepat dibuang
+
+  /// Progres terakhir + daftar part playlist-nya. Belum ada progres (404) atau
+  /// gagal → tidak ada kartu.
+  Future<void> fetchContinueWatching() async {
+    final seq = ++_continueSeq;
+    ContinueTarget? next;
+    try {
+      final l = await _svc.latestProgress();
+      final d = await _svc.playlistDetail(l.playlistId);
+      if (seq != _continueSeq) return;
+      _continueDetail = d;
+      next = continueTarget(l, d);
+    } catch (_) {
+      if (seq != _continueSeq) return;
+    }
+    continueWatching = next;
+    notifyListeners();
+  }
+
+  /// Progres baru tersimpan (Lessons menyimpan tiap 10 detik): kartu ikut maju.
+  /// Playlist sama → dihitung dari daftar part yang ada, tanpa memuat ulang.
+  void _syncContinue(VblProgressLatestResponse l) {
+    if (_continueSeq == 0)
+      return; // kartu belum pernah dimuat (Modul belum dibuka)
+    final d = _continueDetail;
+    if (d != null && d.playlistId == l.playlistId) {
+      _continueSeq++; // jawaban fetch yang masih jalan sudah lebih lama
+      continueWatching = continueTarget(l, d);
+    } else {
+      unawaited(fetchContinueWatching());
+    }
+  }
+
   /* ========= SAVE PROGRESS ========= */
   Future<void> saveProgress({
     required String playlistId,
@@ -186,7 +230,9 @@ class VblProvider extends ChangeNotifier {
     );
     // opsional: refresh latest agar UI up-to-date
     try {
-      latest = await _svc.latestProgress();
+      final l = await _svc.latestProgress();
+      latest = l;
+      _syncContinue(l);
       notifyListeners();
     } catch (_) {}
     // Persen playlist dihitung dari jumlah video completed -> segarkan saat ada yang selesai

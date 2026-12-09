@@ -11,6 +11,10 @@ import 'package:cuan_app/providers/vbl_provider.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/member_only_badge.dart';
+import 'package:cuan_app/components/continue_watching_card.dart';
+import 'package:cuan_app/components/lazy_tab_stack.dart';
+import 'package:cuan_app/pages/screen/lessons_nav.dart';
+import 'package:cuan_app/utils/playlist_parts.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -58,14 +62,50 @@ class _ModulPageState extends State<ModulPage> {
   final _searchController = TextEditingController();
   Timer? _searchDebounce;
   bool _isSearching = false;
+  bool _tabActive = true; // tab Modul sedang tampil (LazyTabStack)
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeShowReadme();
-      context.read<VblProvider>().fetchPlaylists();
+      final vbl = context.read<VblProvider>();
+      vbl.fetchPlaylists();
+      vbl.fetchContinueWatching();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Kembali ke tab Modul: progres bisa berubah dari tempat lain (Riwayat, Home).
+    final active = TabActive.of(context);
+    if (active == _tabActive) return;
+    _tabActive = active;
+    if (active) context.read<VblProvider>().fetchContinueWatching();
+  }
+
+  /// Kartu Lanjutkan → Lessons part itu; setelah kembali, kartu dimuat ulang.
+  Future<void> _continue(ContinueTarget target) async {
+    final vbl = context.read<VblProvider>();
+    // Cover/kategori dari daftar playlist bila sudah termuat.
+    final item = vbl.playlists
+        ?.where((e) => e.playlistId == target.playlistId)
+        .firstOrNull;
+    final lesson = Lesson(
+      title: target.playlistTitle,
+      cover: item?.thumbnail ?? target.video.thumbnail ?? '',
+      tag: item?.category ?? '',
+      category: item?.category ?? '',
+      level: item?.level ?? '',
+    );
+    await openLessonPart(
+      context,
+      lesson: lesson,
+      playlistId: target.playlistId,
+      video: target.video,
+    );
+    if (mounted) vbl.fetchContinueWatching();
   }
 
   @override
@@ -342,6 +382,17 @@ class _ModulPageState extends State<ModulPage> {
             ),
           ),
         ),
+
+        if (vbl.continueWatching case final target?)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: ContinueWatchingCard(
+                target: target,
+                onTap: () => _continue(target),
+              ),
+            ),
+          ),
 
         if (filtered.isEmpty)
           SliverFillRemaining(

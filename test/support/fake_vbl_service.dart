@@ -77,6 +77,28 @@ class FakeVblService implements VblService {
         ),
       );
 
+  /// Simpan progres: perbarui jawaban latest seperti backend.
+  @override
+  Future<bool> saveProgress({
+    required String playlistId,
+    required String videoId,
+    required double progressPct,
+    required bool isCompleted,
+  }) async {
+    latest = VblProgressLatestResponse(
+      playlistId: playlistId,
+      playlistTitle: playlistTitle,
+      videoId: videoId,
+      videoTitle: 'Video $videoId',
+      progressPct: progressPct,
+      isCompleted: isCompleted,
+    );
+    if (isCompleted && !completed.contains(videoId)) {
+      completed = [...completed, videoId];
+    }
+    return true;
+  }
+
   @override
   Future<VblProgressLatestResponse> progressForVideo(String videoId) =>
       latestProgress();
