@@ -14,7 +14,6 @@ import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:cuan_app/providers/community_provider.dart';
 import 'package:cuan_app/providers/info_provider.dart';
 import 'package:cuan_app/providers/journals_provider.dart';
-import 'package:cuan_app/providers/market_provider.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
 import 'package:cuan_app/providers/search_provider.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
@@ -86,9 +85,6 @@ void main() async {
         ),
         ChangeNotifierProvider(
           create: (ctx) => StockDetailProvider(ctx.read<StocksService>()),
-        ),
-        ChangeNotifierProvider(
-          create: (ctx) => MarketProvider(ctx.read<StocksService>()),
         ),
 
         ChangeNotifierProvider(

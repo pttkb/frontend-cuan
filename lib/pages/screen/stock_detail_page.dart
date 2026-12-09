@@ -218,10 +218,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
                     icon: Icon(Icons.search, color: cs.onSurface),
                     // Sama dengan search di Home; saham yang dipilih menggantikan halaman ini
                     // dan back dari sana langsung ke Home.
-                    onPressed: () => Navigator.push(
-                      context,
-                      searchRoute(backToHome: true),
-                    ),
+                    onPressed: () =>
+                        Navigator.push(context, searchRoute(backToHome: true)),
                   ),
                   Consumer<StocksProvider>(
                     builder: (_, sp, __) {
@@ -1001,6 +999,12 @@ class _BrokerTabState extends State<_BrokerTab> {
               rows,
               loading: loading,
               error: error,
+              errorMessage: error
+                  ? friendlyError(
+                      snap.error,
+                      fallback: 'Coba lagi beberapa saat lagi.',
+                    )
+                  : null,
               onRetry: _refresh,
             ),
           ],
@@ -1016,6 +1020,7 @@ class _BrokerTabState extends State<_BrokerTab> {
     List<BrokerSummaryRow> rows, {
     required bool loading,
     required bool error,
+    String? errorMessage,
     required Future<void> Function() onRetry,
   }) {
     final t = Theme.of(context).textTheme;
@@ -1065,6 +1070,10 @@ class _BrokerTabState extends State<_BrokerTab> {
                 const Icon(Icons.warning_amber_rounded, size: 40),
                 const SizedBox(height: 8),
                 Text('Gagal memuat data', style: t.titleMedium),
+                if (errorMessage != null) ...[
+                  const SizedBox(height: 6),
+                  Text(errorMessage, textAlign: TextAlign.center),
+                ],
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: onRetry,

@@ -1,8 +1,8 @@
 import 'package:cuan_app/components/price_change.dart';
+import 'package:cuan_app/components/state_views.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
-import 'package:cuan_app/providers/market_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
 import 'package:cuan_app/components/skeleton.dart';
@@ -38,51 +38,29 @@ class _MarketPageState extends State<MarketPage> {
       _segIndex = i;
       _stagger = StaggerWindow();
     });
-    // Daftar net asing dimuat saat pertama dibuka (sudah di-cache kalau Home memuatnya)
-    final sp = context.read<StocksProvider>();
-    if (i == 3) sp.fetchForeignBuy();
-    if (i == 4) sp.fetchForeignSell();
-    _syncWsSymbols(context.read<MarketProvider>());
+    _fetchSegment(i);
   }
 
-  // ===== Dummy data saham (samakan dengan HomePage agar konsisten) =====
+  /// Muat daftar segmen [i]. Tanpa [force] memakai yang sudah dimuat Home.
+  Future<void> _fetchSegment(int i, {bool force = false}) {
+    final sp = context.read<StocksProvider>();
+    return switch (i) {
+      0 => sp.fetchGainers(force: force),
+      1 => sp.fetchLosers(force: force),
+      2 => sp.fetchVolume(force: force),
+      3 => sp.fetchForeignBuy(force: force),
+      _ => sp.fetchForeignSell(force: force),
+    };
+  }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      // context.read<MarketProvider>().loadAll(limit: 50);
-      final p = context.read<MarketProvider>();
-      await p.loadAll(limit: 50);
-      // const wsBaseUrl = 'ws://10.0.2.2:8000';
-
-      // // subscribe semua ticker yang tampil (gabung 3 list supaya update tetap jalan walau pindah tab)
-      // final symbols = <String>{
-      //   ...p.gainers.map((e) => e.ticker),
-      //   ...p.losers.map((e) => e.ticker),
-      //   ...p.volume.map((e) => e.ticker),
-      // }.toList();
-
-      // await p.startLivePrices(wsBaseUrl: wsBaseUrl, symbols: symbols);
-
-      if (mounted) _syncWsSymbols(p);
+    // Segmen yang tampil dimuat kalau Home belum memuatnya (dulu Market memanggil 3 daftar
+    // top_* 50 lewat MarketProvider yang hasilnya tidak pernah ditampilkan).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchSegment(_segIndex);
     });
-  }
-
-  @override
-  void dispose() {
-    context.read<MarketProvider>().stopLivePrices();
-    super.dispose();
-  }
-
-  void _syncWsSymbols(MarketProvider p) {
-    // const wsBaseUrl = 'ws://10.0.2.2:8000';
-    // final symbols = <String>{
-    //   ...p.gainers.map((e) => e.ticker),
-    //   ...p.losers.map((e) => e.ticker),
-    //   ...p.volume.map((e) => e.ticker),
-    // }.toList();
-    // p.startLivePrices(wsBaseUrl: wsBaseUrl, symbols: symbols);
   }
 
   @override
@@ -114,10 +92,7 @@ class _MarketPageState extends State<MarketPage> {
           IconButton(
             icon: Icon(Icons.search, color: cs.onSurface),
             onPressed: () {
-              Navigator.push(
-                context,
-                searchRoute(),
-              );
+              Navigator.push(context, searchRoute());
             },
           ),
           const SizedBox(width: 8), // Jarak margin kanan
@@ -199,21 +174,18 @@ class _MarketPageState extends State<MarketPage> {
                   if (v.abs() < 350) return;
                   _select(_segIndex + (v < 0 ? 1 : -1));
                 },
-                // child: Consumer<MarketProvider>(
                 child: Consumer<StocksProvider>(
                   builder: (_, p, __) => DirectionalSwitcher(
                     dir: _dir,
                     child: () {
-                      List<StockListItem> current() {
-                        // if (_segIndex == 0) return p.gainers;
-                        // if (_segIndex == 1) return p.losers;
-                        // return p.volume;
-                        if (_segIndex == 0) return p.topGainers ?? [];
-                        if (_segIndex == 1) return p.topLosers ?? [];
-                        if (_segIndex == 2) return p.topVolume ?? [];
-                        if (_segIndex == 3) return p.topForeignBuy ?? [];
-                        return p.topForeignSell ?? [];
-                      }
+                      List<StockListItem>? loaded() => switch (_segIndex) {
+                        0 => p.topGainers,
+                        1 => p.topLosers,
+                        2 => p.topVolume,
+                        3 => p.topForeignBuy,
+                        _ => p.topForeignSell,
+                      };
+                      List<StockListItem> current() => loaded() ?? const [];
 
                       // Cek loading status dari masing-masing list
                       bool isLoading = switch (_segIndex) {
@@ -223,64 +195,56 @@ class _MarketPageState extends State<MarketPage> {
                         3 => p.loadingForeignBuy,
                         _ => p.loadingForeignSell,
                       };
+                      final String? error = switch (_segIndex) {
+                        0 => p.errGainers,
+                        1 => p.errLosers,
+                        2 => p.errVolume,
+                        3 => p.errForeignBuy,
+                        _ => p.errForeignSell,
+                      };
 
-                      if (isLoading && current().isEmpty) {
+                      // Belum dimuat (null) dianggap sedang memuat: jangan sempat tampil "kosong".
+                      if ((isLoading || (loaded() == null && error == null)) &&
+                          current().isEmpty) {
                         return SkeletonList(
                           key: ValueKey('loading-$_segIndex'),
                           label: 'Memuat daftar saham',
                           item: const StockRowSkeleton(),
                         );
                       }
+                      if (current().isEmpty && error != null) {
+                        return CuanRefresh(
+                          key: ValueKey('error-$_segIndex'),
+                          onRefresh: () =>
+                              _fetchSegment(_segIndex, force: true),
+                          child: ErrorState(
+                            title: error,
+                            message: 'Periksa koneksi internet lalu coba lagi.',
+                            onRetry: () =>
+                                _fetchSegment(_segIndex, force: true),
+                          ),
+                        );
+                      }
+                      if (current().isEmpty) {
+                        return CuanRefresh(
+                          key: ValueKey('empty-$_segIndex'),
+                          onRefresh: () =>
+                              _fetchSegment(_segIndex, force: true),
+                          child: const EmptyState(
+                            icon: Icons.inbox_outlined,
+                            title: 'Belum ada data',
+                            message:
+                                'Daftar ini belum tersedia untuk hari bursa terakhir. '
+                                'Tarik ke bawah untuk memuat ulang.',
+                          ),
+                        );
+                      }
                       _stagger.mark(hasData: current().isNotEmpty);
                       final stagger = _stagger;
-                      // if (p.loading && current().isEmpty) {
-                      //   return const Center(child: CircularProgressIndicator());
-                      // }
-                      // if (p.error != null && current().isEmpty) {
-                      //   return Center(
-                      //     child: Column(
-                      //       mainAxisSize: MainAxisSize.min,
-                      //       children: [
-                      //         Text(
-                      //           p.error!,
-                      //           style: TextStyle(
-                      //             color: Theme.of(context).colorScheme.error,
-                      //           ),
-                      //         ),
-                      //         const SizedBox(height: 8),
-                      //         OutlinedButton(
-                      //           onPressed: () => context
-                      //               .read<MarketProvider>()
-                      //               .loadAll(limit: 50),
-                      //           child: const Text('Coba lagi'),
-                      //         ),
-                      //       ],
-                      //     ),
-                      //   );
-                      // }
 
                       return CuanRefresh(
                         key: ValueKey('list-$_segIndex'),
-                        // onRefresh: () => context.read<MarketProvider>().refreshOne(
-                        //   _segIndex == 0
-                        //       ? 'gainers'
-                        //       : _segIndex == 1
-                        //       ? 'losers'
-                        //       : 'volume',
-                        //   limit: 50,
-                        // ),
-                        // Daftar yang tampil berasal dari StocksProvider, jadi itu yang dimuat ulang
-                        // (dulu memanggil MarketProvider.refreshOne yang tidak memengaruhi tampilan).
-                        onRefresh: () {
-                          final sp = context.read<StocksProvider>();
-                          return switch (_segIndex) {
-                            0 => sp.fetchGainers(force: true),
-                            1 => sp.fetchLosers(force: true),
-                            2 => sp.fetchVolume(force: true),
-                            3 => sp.fetchForeignBuy(force: true),
-                            _ => sp.fetchForeignSell(force: true),
-                          };
-                        },
+                        onRefresh: () => _fetchSegment(_segIndex, force: true),
                         child: ListView.separated(
                           physics: const AlwaysScrollableScrollPhysics(),
                           itemCount:

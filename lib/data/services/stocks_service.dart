@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:cuan_app/data/core/api_client.dart';
 import 'package:cuan_app/data/core/auth_interceptor.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
@@ -15,6 +16,10 @@ class StocksService {
   final Dio _dio;
   StocksService(AuthInterceptor interceptor)
     : _dio = ApiClient.instance(interceptor);
+
+  /// Khusus test: pakai Dio sendiri (server tiruan).
+  @visibleForTesting
+  StocksService.withDio(this._dio);
 
   dynamic _extractData(Response res) {
     if (res.data is Map<String, dynamic> && res.data.containsKey('data')) {
@@ -177,35 +182,29 @@ class StocksService {
     bool net = false,
     int limit = 300,
   }) async {
-    try {
-      final qp = <String, dynamic>{
-        'limit': limit,
-        if (investor.isNotEmpty && investor != 'all') 'investor': investor,
-        if (brokerType.isNotEmpty && brokerType != 'all')
-          'broker_type': brokerType,
-        if (net)
-          'net':
-              true, // 👈 BARU — cukup kirim kalau true, biar query string bersih
-        if (tradeDate != null)
-          // 'trade_date': DateFormat('yyyy-MM-dd').format(tradeDate),
-          'tradeDate': DateFormat('yyyy-MM-dd').format(tradeDate),
-      };
+    final qp = <String, dynamic>{
+      'limit': limit,
+      if (investor.isNotEmpty && investor != 'all') 'investor': investor,
+      if (brokerType.isNotEmpty && brokerType != 'all')
+        'broker_type': brokerType,
+      if (net)
+        'net':
+            true, // 👈 BARU — cukup kirim kalau true, biar query string bersih
+      if (tradeDate != null)
+        // 'trade_date': DateFormat('yyyy-MM-dd').format(tradeDate),
+        'tradeDate': DateFormat('yyyy-MM-dd').format(tradeDate),
+    };
 
-      final res = await _dio.get(
-        '/stocks/$ticker/broker-summary', // <<— di sini bedanya
-        queryParameters: qp,
-      );
+    // 429 (terlalu banyak permintaan) diteruskan, bukan dijadikan daftar kosong: halaman broker
+    // menampilkan pesannya (friendlyError + Retry-After) dan "Coba lagi", bukan "Tidak ada data".
+    final res = await _dio.get(
+      '/stocks/$ticker/broker-summary', // <<— di sini bedanya
+      queryParameters: qp,
+    );
 
-      final rawData = _extractData(res);
-      final data = (rawData as List? ?? const []);
-      return data.map((e) => BrokerSummaryRow.fromJson(e)).toList();
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 429) {
-        // jangan crash, tapi balikan list kosong
-        return <BrokerSummaryRow>[];
-      }
-      rethrow;
-    }
+    final rawData = _extractData(res);
+    final data = (rawData as List? ?? const []);
+    return data.map((e) => BrokerSummaryRow.fromJson(e)).toList();
   }
 
   Future<List<Map<String, dynamic>>> listBrokers({

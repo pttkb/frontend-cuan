@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/broker_info_page.dart';
 import 'package:cuan_app/pages/screen/daftar_broker_page.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -44,6 +46,26 @@ class _FakeStocks implements StocksService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Server tiruan yang selalu menjawab 429 (kuota Invezgo/backend habis) dengan Retry-After.
+class _TooManyRequests implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    '{"detail":"Too Many Requests"}',
+    429,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+      'retry-after': ['30'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
 }
 
 List<BrokerSummaryRow> _rows(List<String> buyers) => [
@@ -253,6 +275,44 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('YU'), findsOneWidget);
       expect(t.takeException(), isNull);
+    });
+  });
+
+  group('Broker 429', () {
+    StocksService service() => StocksService.withDio(
+      Dio(BaseOptions(baseUrl: 'http://test'))..httpClientAdapter = _TooManyRequests(),
+    );
+
+    test('fetchBrokerSummary meneruskan 429, bukan daftar kosong', () async {
+      await expectLater(
+        service().fetchBrokerSummary('BBCA'),
+        throwsA(
+          isA<DioException>().having((e) => e.response?.statusCode, 'status', 429),
+        ),
+      );
+    });
+
+    testWidgets('Informasi Broker: pesan 429 + Coba lagi, bukan Tidak ada data', (t) async {
+      await t.binding.setSurfaceSize(const Size(600, 1200));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        Provider<StocksService>.value(
+          value: service(),
+          child: MaterialApp(
+            onGenerateRoute: (_) => MaterialPageRoute(
+              settings: const RouteSettings(
+                arguments: {'ticker': 'BBCA', 'companyName': 'Bank BCA'},
+              ),
+              builder: (_) => const BrokerInfoPage(),
+            ),
+          ),
+        ),
+      );
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pumpAndSettle();
+      expect(find.text('Terlalu banyak percobaan. Coba lagi dalam 30 detik.'), findsOneWidget);
+      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(find.text('Tidak ada data'), findsNothing);
     });
   });
 }
