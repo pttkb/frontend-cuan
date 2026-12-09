@@ -23,6 +23,7 @@ class JournalsService {
     String? search,
     int limit = 20,
     String? cursor,
+    bool? paid, // true = premium saja, false = gratis saja, null = semua
   }) async {
     final res = await _dio.get(
       ApiPaths.journals,
@@ -32,6 +33,7 @@ class JournalsService {
         'limit': limit,
         if (search != null && search.isNotEmpty) 'search': search,
         if (cursor != null) 'cursor': cursor,
+        if (paid != null) 'paid': paid,
       },
     );
     return JournalListResponse.fromJson(res.data as Map<String, dynamic>);
