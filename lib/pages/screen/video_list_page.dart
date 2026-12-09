@@ -25,7 +25,9 @@ class _VideoListPageState extends State<VideoListPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<VblProvider>().fetchDetail(widget.playlistId);
+      final vbl = context.read<VblProvider>();
+      vbl.fetchDetail(widget.playlistId);
+      vbl.fetchPlaylistProgress(widget.playlistId); // centang part selesai
     });
   }
 
@@ -36,6 +38,10 @@ class _VideoListPageState extends State<VideoListPage> {
     final p = context.watch<VblProvider>();
 
     final VblPlaylistDetailResponse? d = p.detail;
+    final progress = p.playlistProgressData;
+    final doneIds = progress?.playlistId == widget.playlistId
+        ? progress!.completedVideoIds
+        : const <String>{};
     final loading = p.loadingDetail;
     final error = p.errDetail;
 
@@ -103,6 +109,9 @@ class _VideoListPageState extends State<VideoListPage> {
                             Image.network(
                               v.thumbnail ?? widget.lesson.cover,
                               fit: BoxFit.cover,
+                              // cover kosong/rusak: kotak polos, bukan galat
+                              errorBuilder: (_, __, ___) =>
+                                  ColoredBox(color: cs.surfaceContainerHighest),
                             ),
                             Container(color: Colors.black.withOpacity(.25)),
                             const Center(
@@ -112,6 +121,23 @@ class _VideoListPageState extends State<VideoListPage> {
                                 color: Colors.white,
                               ),
                             ),
+                            if (doneIds.contains(v.videoId))
+                              Positioned(
+                                right: 4,
+                                top: 4,
+                                child: DecoratedBox(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 20,
+                                    color: cs.primary,
+                                    semanticLabel: 'Selesai',
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),

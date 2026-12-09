@@ -40,6 +40,17 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
     });
   }
 
+  /// Buka Lessons; setelah kembali, muat ulang progres supaya centang part terbaru.
+  Future<void> _openPart(
+    BuildContext context,
+    WidgetBuilder page, {
+    RouteSettings? settings,
+  }) async {
+    await pushHeroCover<void>(context, page, settings: settings);
+    if (!mounted) return;
+    this.context.read<VblProvider>().fetchPlaylistProgress(widget.playlistId);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -56,6 +67,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
     final playlistProgress = vbl.playlistProgressData;
     double progress = 0.0;
     bool completed = false;
+    Set<String> doneIds = const {};
 
     if (playlistProgress != null &&
         playlistProgress.playlistId == widget.playlistId) {
@@ -63,6 +75,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
       completed =
           playlistProgress.totalVideos > 0 &&
           playlistProgress.completedVideos == playlistProgress.totalVideos;
+      doneIds = playlistProgress.completedVideoIds;
     }
 
     final title = d?.title ?? widget.lesson.title;
@@ -89,7 +102,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
     } else if (d == null) {
       body = const VideoDetailSkeleton(key: ValueKey('loading'), cover: false);
     } else {
-      body = _content(context, d, progress, completed);
+      body = _content(context, d, progress, completed, doneIds);
     }
 
     return Scaffold(
@@ -187,6 +200,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
     VblPlaylistDetailResponse d,
     double progress,
     bool completed,
+    Set<String> doneIds,
   ) {
     final t = Theme.of(context);
     final cs = t.colorScheme;
@@ -209,21 +223,27 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
                   color: cs.onSurface,
                 ),
               ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  completed ? 'Completed' : 'In Progress',
-                  style: t.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
+              // Chip status hanya kalau sudah mulai (dulu "In Progress" di 0%).
+              if (completed || progress > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    completed ? 'Completed' : 'In Progress',
+                    style: t.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(width: 10),
               Expanded(
                 child: ClipRRect(
@@ -331,11 +351,12 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
               );
               return _PartCard(
                 v: part,
+                done: doneIds.contains(part.videoId),
                 cover: cover,
                 tag: widget.lesson.tag,
                 heroTag: heroTag,
                 // Thumbnail part terbang ke area pemutar di Lessons.
-                onTap: () => pushHeroCover(
+                onTap: () => _openPart(
                   context,
                   (_) => LessonsPage(
                     lesson: widget.lesson,
@@ -361,6 +382,7 @@ class _VideoDetailPageState extends State<VideoDetailPage> {
 class _PartCard extends StatelessWidget {
   const _PartCard({
     required this.v,
+    required this.done,
     required this.cover,
     required this.tag,
     required this.onTap,
@@ -368,6 +390,7 @@ class _PartCard extends StatelessWidget {
   });
 
   final VblPlaylistVideoItem v;
+  final bool done; // sudah selesai ditonton
   final String cover;
   final String tag;
   final VoidCallback onTap;
@@ -429,6 +452,23 @@ class _PartCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (done)
+                  Positioned(
+                    right: 8,
+                    top: 8,
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        size: 22,
+                        color: cs.primary,
+                        semanticLabel: 'Selesai',
+                      ),
+                    ),
+                  ),
                 // judul
                 Positioned(
                   left: 12,
