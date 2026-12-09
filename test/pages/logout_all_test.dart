@@ -133,6 +133,16 @@ void main() {
       },
     );
 
+    test('waitForServer false: selesai begitu token di HP terhapus, server '
+        'tetap diberi tahu di belakang', () async {
+      final e = _env()..server.hangLogout = Completer<void>();
+      await e.service.logout(waitForServer: false);
+      expect(e.storage.refresh, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(_paths(e.server), contains('/auth/logout'));
+      e.server.hangLogout!.complete();
+    });
+
     test('belum ada refresh token: tidak memanggil server', () async {
       final e = _env()..storage.refresh = '';
       await e.service.logout();
@@ -172,6 +182,22 @@ void main() {
       await t.pumpAndSettle();
       return (storage: e.storage, server: e.server, qris: qris);
     }
+
+    testWidgets('Keluar (HP ini): server tidak menjawab, user tetap langsung '
+        'ke halaman awal', (t) async {
+      final e = await open(t);
+      e.server.hangLogout = Completer<void>();
+      await t.tap(find.text('Keluar'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Keluar').last);
+      await t.pumpAndSettle();
+      expect(find.text('HALAMAN AWAL'), findsOneWidget);
+      expect(e.storage.refresh, isNull);
+      expect(_paths(e.server), contains('/auth/logout'));
+      // server akhirnya menjawab di belakang, tanpa galat
+      e.server.hangLogout!.complete();
+      await t.pump(const Duration(seconds: 5));
+    });
 
     testWidgets('Batal: tidak ada yang berubah', (t) async {
       final e = await open(t);

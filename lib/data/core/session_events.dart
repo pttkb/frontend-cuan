@@ -30,5 +30,22 @@ class SessionEvents {
 
   static Stream<SessionEnded> get stream => _controller.stream;
 
-  static void emit(SessionEnded event) => _controller.add(event);
+  static int _quiet = 0;
+
+  static void emit(SessionEnded event) {
+    if (_quiet > 0) return;
+    _controller.add(event);
+  }
+
+  /// Jalankan [action] (user sendiri sedang keluar) tanpa pesan "sesi
+  /// berakhir": request lain yang kebetulan ditolak server di tengah proses
+  /// itu bukan tanda dikeluarkan pihak lain.
+  static Future<T> quietly<T>(Future<T> Function() action) async {
+    _quiet++;
+    try {
+      return await action();
+    } finally {
+      _quiet--;
+    }
+  }
 }

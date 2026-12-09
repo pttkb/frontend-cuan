@@ -1,4 +1,5 @@
 import 'package:cuan_app/data/core/api_error.dart';
+import 'package:cuan_app/data/core/session_events.dart';
 import 'package:cuan_app/data/request/register_request.dart';
 import 'package:cuan_app/data/request/update_me_request.dart';
 import 'package:cuan_app/data/response/me_response.dart';
@@ -91,8 +92,10 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Keluar dari HP ini. Selesai begitu token di HP terhapus; server diberi
+  /// tahu di belakang, jadi sinyal lemah tidak menahan user di halaman.
   Future<void> logout() async {
-    await _auth.logout();
+    await _auth.logout(waitForServer: false);
     _me = null;
     notifyListeners();
   }
@@ -107,7 +110,7 @@ class AuthProvider extends ChangeNotifier {
 
   /// Keluar dari semua perangkat. Galat dilempar (sesi di HP ini tetap ada).
   Future<void> logoutAllDevices() async {
-    await _auth.logoutAll();
+    await SessionEvents.quietly(_auth.logoutAll);
     _me = null;
     notifyListeners();
   }
