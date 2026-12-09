@@ -14,6 +14,7 @@ import 'package:cuan_app/controllers/chart_data_source.dart';
 import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
+import 'package:cuan_app/utils/home_view_state.dart';
 import 'package:cuan_app/utils/idx_session.dart';
 import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
@@ -321,9 +322,16 @@ class _HomePageState extends State<HomePage>
                       }
 
                       final hasData = candles.isNotEmpty;
+                      final headerView = ihsgHeaderView(
+                        loading: loading,
+                        hasError: error != null,
+                        hasCandles: hasData,
+                        hasLive: p.ihsgLast != null,
+                      );
 
                       final isUp = () {
-                        if (!hasData) return true;
+                        // Tanpa candle (chart gagal/memuat): arah dari perubahan harian /ws/ihsg.
+                        if (!hasData) return (p.ihsgChangePoint ?? 0) >= 0;
                         if (p.indexInterval == '1D') {
                           if (p.ihsgChangePoint != null) {
                             return p.ihsgChangePoint! >= 0;
@@ -350,6 +358,20 @@ class _HomePageState extends State<HomePage>
                       }();
 
                       final baselinePrice = hasData ? candles.first.open : null;
+
+                      // Nilai di header: IHSG live, atau close candle terakhir. Tanpa candle, perubahan
+                      // hanya ditampilkan untuk 1D (dari /ws/ihsg); rentang lain butuh candle.
+                      final double? headerValue =
+                          p.ihsgLast ?? (hasData ? candles.last.close : null);
+                      final String? headerDelta = hasData
+                          ? ((p.indexInterval == '1D' &&
+                                    p.ihsgChangePoint != null)
+                                ? _fmtIhsgDelta(p)
+                                : _deltaText(candles))
+                          : (p.indexInterval == '1D' &&
+                                    p.ihsgChangePoint != null
+                                ? _fmtIhsgDelta(p)
+                                : null);
 
                       return Card(
                         color: cs.surface,
@@ -397,7 +419,7 @@ class _HomePageState extends State<HomePage>
                                     },
                                   ),
                                   const Spacer(),
-                                  if (loading && !hasData)
+                                  if (headerView == IhsgHeaderView.skeleton)
                                     const Shimmer(
                                       child: Column(
                                         crossAxisAlignment:
@@ -409,80 +431,79 @@ class _HomePageState extends State<HomePage>
                                         ],
                                       ),
                                     )
-                                  else if (error != null && !hasData)
+                                  else if (headerView == IhsgHeaderView.error)
                                     Icon(
                                       Icons.error_outline,
                                       color: cs.error,
                                       size: 18,
                                     )
-                                  else if (hasData)
+                                  else if (headerView == IhsgHeaderView.value)
                                     Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
+                                      // Rata kanan juga saat baris perubahan tidak ada (chart gagal).
+                                      child: Align(
                                         alignment: Alignment.centerRight,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.end,
-                                          children: [
-                                            // Berdetak saat IHSG live berubah;
-                                            // ganti rentang (1D/1W/..) tidak.
-                                            LivePriceText(
-                                              id: p.indexInterval,
-                                              value:
-                                                  p.ihsgLast ??
-                                                  candles.last.close,
-                                              text:
-                                                  (p.ihsgLast ??
-                                                          candles.last.close)
-                                                      .toStringAsFixed(0),
-                                              upColor: upColor,
-                                              downColor: downColor,
-                                              style: t.textTheme.titleMedium
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w800,
-                                                    color: isUp
-                                                        ? upColor
-                                                        : downColor,
-                                                  ),
-                                            ),
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  isUp
-                                                      ? Icons.arrow_drop_up
-                                                      : Icons.arrow_drop_down,
-                                                  color: isUp
-                                                      ? upColor
-                                                      : downColor,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerRight,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              // Berdetak saat IHSG live berubah;
+                                              // ganti rentang (1D/1W/..) tidak.
+                                              LivePriceText(
+                                                id: p.indexInterval,
+                                                value: headerValue!,
+                                                text: headerValue
+                                                    .toStringAsFixed(0),
+                                                upColor: upColor,
+                                                downColor: downColor,
+                                                style: t.textTheme.titleMedium
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: isUp
+                                                          ? upColor
+                                                          : downColor,
+                                                    ),
+                                              ),
+                                              if (headerDelta != null)
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      isUp
+                                                          ? Icons.arrow_drop_up
+                                                          : Icons
+                                                                .arrow_drop_down,
+                                                      color: isUp
+                                                          ? upColor
+                                                          : downColor,
+                                                    ),
+                                                    Text(
+                                                      headerDelta,
+                                                      style: t
+                                                          .textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                            color: isUp
+                                                                ? upColor
+                                                                : downColor,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                Text(
-                                                  (p.indexInterval == '1D')
-                                                      ? (p.ihsgChangePoint !=
-                                                                null
-                                                            ? _fmtIhsgDelta(p)
-                                                            : _deltaText(
-                                                                candles,
-                                                              ))
-                                                      : _deltaText(candles),
-                                                  style: t.textTheme.labelSmall
-                                                      ?.copyWith(
-                                                        color: isUp
-                                                            ? upColor
-                                                            : downColor,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
                                 ],
                               ),
-                              if (hasData)
+                              if (headerView == IhsgHeaderView.value)
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: FreshnessLabel(
@@ -865,13 +886,15 @@ class _TabListBody extends StatelessWidget {
       ),
     );
 
-    // Daftar sudah dimuat (data != null) dan kosong: tampilan kosong khusus, tanpa header kolom.
-    final bool showEmpty =
-        empty != null &&
-        data != null &&
-        items.isEmpty &&
-        !loading &&
-        error == null;
+    final StockTabView view = stockTabView(
+      loading: loading,
+      hasError: error != null,
+      loaded: data != null,
+      hasItems: items.isNotEmpty,
+      hasEmptyView: empty != null,
+    );
+    // Daftar sudah dimuat dan kosong: tampilan kosong khusus, tanpa header kolom.
+    final bool showEmpty = view == StockTabView.empty;
     final Widget? captionRow = captionWidget != null
         ? Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -891,9 +914,7 @@ class _TabListBody extends StatelessWidget {
 
     // Cell status (loading / error / empty)
     Widget statusCell() {
-      // Tab dengan tampilan kosong khusus: belum dimuat (null) = masih memuat, jangan sempat
-      // menampilkan "kosong" sebelum permintaan pertama berjalan.
-      if ((loading || (empty != null && data == null)) && items.isEmpty) {
+      if (view == StockTabView.skeleton) {
         return Semantics(
           label: 'Memuat daftar saham',
           child: Shimmer(
@@ -903,7 +924,7 @@ class _TabListBody extends StatelessWidget {
           ),
         );
       }
-      if (error != null) {
+      if (view == StockTabView.error) {
         return SizedBox(
           height: 180,
           child: Center(
@@ -921,7 +942,7 @@ class _TabListBody extends StatelessWidget {
           ),
         );
       }
-      if (items.isEmpty) {
+      if (view == StockTabView.plain) {
         return const SizedBox(
           height: 120,
           child: Center(child: Text('Data kosong')),
