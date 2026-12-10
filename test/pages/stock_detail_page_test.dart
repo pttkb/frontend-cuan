@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cuan_app/components/chip_segment_row.dart';
+import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/price_change.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
@@ -160,7 +162,7 @@ class _Env {
     openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
   );
 
-  Future<void> start(WidgetTester t) async {
+  Future<void> start(WidgetTester t, {ThemeData? theme}) async {
     t.view.physicalSize = const Size(1080, 2400);
     t.view.devicePixelRatio = 2.5;
     addTearDown(t.view.reset);
@@ -174,7 +176,7 @@ class _Env {
         ],
         child: MaterialApp(
           navigatorKey: nav,
-          theme: AppTheme.light,
+          theme: theme ?? AppTheme.light,
           home: const Scaffold(body: Text('beranda')),
         ),
       ),
@@ -542,6 +544,43 @@ void main() {
     expect(env.api.detailRequests, <String>['BBCA', 'TLKM', 'TLKM']);
 
     await env.stop(t);
+  });
+
+  group('baris timeframe di tengah: jarak ke label jam sama dengan jarak', () {
+    Future<void> check(WidgetTester t, ThemeData theme, Finder chart) async {
+      final _Env env = _Env();
+      env.api.candles = <String, List<CandleItem>>{
+        '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      };
+      await env.start(t, theme: theme);
+      env.push();
+      await _frames(t, const Duration(seconds: 1));
+      env.connect.last.accept();
+      env.tick(1010, 20, 2.02, date: '2026-12-08');
+      await _frames(t, const Duration(seconds: 1));
+
+      final Rect row = t.getRect(find.byType(ChipSegmentRow));
+      final Rect label = t.getRect(
+        find.descendant(of: find.byType(FreshnessLabel), matching: find.byType(Text)),
+      );
+      final double above = row.top - label.bottom;
+      expect(above, greaterThanOrEqualTo(12), reason: 'tidak menempel ke label jam');
+      expect(t.getRect(chart).top - row.bottom, closeTo(above, .5));
+
+      await env.stop(t);
+    }
+
+    testWidgets('ke ikon chart di mode terang (kartunya menyatu dengan latar)', (t) async {
+      await check(t, AppTheme.light, find.byIcon(Icons.show_chart));
+    });
+
+    testWidgets('ke tepi kartu chart di mode gelap', (t) async {
+      await check(
+        t,
+        AppTheme.dark,
+        find.descendant(of: find.byType(Card).first, matching: find.byType(Material)).first,
+      );
+    });
   });
 
   testWidgets('saham yang sama dicari dari halamannya sendiri: harga tetap jalan', (t) async {

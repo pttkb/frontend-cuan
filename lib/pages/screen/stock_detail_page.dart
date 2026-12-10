@@ -352,7 +352,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
                           // === segmented range (tetap) ===
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                             // Sorotan meluncur ke timeframe terpilih.
                             child: ChipSegmentRow(
                               items: _ranges,
@@ -376,9 +376,16 @@ class _StockDetailPageState extends State<StockDetailPage> {
                           ),
                           // === CHART (pakai pilihan indikatornya) ===
                           Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
+                            // Supaya baris timeframe pas di tengah: 14 px ke
+                            // harga di atasnya, 14 px ke yang terlihat di
+                            // bawahnya, yaitu tepi kartu chart (mode gelap)
+                            // atau ikonnya (mode terang: kartunya menyatu
+                            // dengan latar).
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              cs.brightness == Brightness.dark ? 10 : 0,
+                              16,
+                              10,
                             ),
                             child: Builder(
                               builder: (context) {
@@ -1666,7 +1673,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
       child: Stack(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
