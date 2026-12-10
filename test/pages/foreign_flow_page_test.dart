@@ -216,11 +216,11 @@ void main() {
       for (final String text in <String>[
         '10 Dec 26',
         'Net Foreign Buy',
-        'Rp 224,09 M',
+        'Rp 224.09 B',
         'Foreign Buy',
-        'Rp 454,18 M',
+        'Rp 454.18 B',
         'Foreign Sell',
-        'Rp 230,10 M',
+        'Rp 230.10 B',
         'Asing 61.09%',
         'Domestik 38.91%',
         'N. Lot',
@@ -246,11 +246,11 @@ void main() {
       }
       expect(_rows, findsNWidgets(23));
       expect(_inRow('2026-12-10', '10 Dec 26'), findsOneWidget);
-      expect(_inRow('2026-12-10', '+Rp 224,09 M'), findsOneWidget);
-      expect(_inRow('2026-12-10', '+Rp 2,48 T'), findsOneWidget);
+      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
+      expect(_inRow('2026-12-10', '+Rp 2.48 T'), findsOneWidget);
       expect(_inRow('2026-12-09', '09 Dec 26'), findsOneWidget);
-      expect(_inRow('2026-12-09', '-Rp 51,97 M'), findsOneWidget);
-      expect(_inRow('2026-12-09', '+Rp 2,26 T'), findsOneWidget);
+      expect(_inRow('2026-12-09', '-Rp 51.97 B'), findsOneWidget);
+      expect(_inRow('2026-12-09', '+Rp 2.26 T'), findsOneWidget);
       // Terbaru di atas.
       expect(t.getTopLeft(_row('2026-12-10')).dy, lessThan(t.getTopLeft(_row('2026-12-09')).dy));
       expect(t.getTopLeft(_row('2026-12-09')).dy, lessThan(t.getTopLeft(_row('2026-11-10')).dy));
@@ -275,15 +275,15 @@ void main() {
 
       expect(_inCard('10 Dec 26'), findsOneWidget);
       expect(_inCard('Net Foreign Buy'), findsOneWidget);
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
-      expect(find.text('Rp 454,18 M'), findsNothing);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
+      expect(find.text('Rp 454.18 B'), findsNothing);
       expect(find.text('Rincian beli dan jual belum tersedia untuk tanggal ini.'), findsNothing);
       expect(find.bySemanticsLabel('Memuat rincian'), findsOneWidget);
       expect(_rows, findsNWidgets(23)); // tabel tidak menunggu rincian
 
       svc.days.single.complete(_day10);
       await t.pumpAndSettle();
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
     });
 
     testWidgets('ganti rentang: tanpa permintaan baru, tanggal terpilih tetap', (WidgetTester t) async {
@@ -296,12 +296,12 @@ void main() {
       expect(_rows, findsNWidgets(6));
       expect(_chart(t).points, hasLength(6));
       // F Flow dihitung lagi dari awal rentang.
-      expect(_inRow('2026-12-10', '+Rp 224,09 M'), findsOneWidget);
-      expect(_inRow('2026-12-10', '-Rp 21,37 M'), findsOneWidget);
-      expect(_inRow('2026-12-03', '-Rp 634,17 M'), findsNWidgets(2));
+      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
+      expect(_inRow('2026-12-10', '-Rp 21.37 B'), findsOneWidget);
+      expect(_inRow('2026-12-03', '-Rp 634.17 B'), findsNWidgets(2));
       expect(_row('2026-12-02'), findsNothing);
       expect(_inCard('10 Dec 26'), findsOneWidget);
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
 
       await t.tap(find.text('1Y'));
       await t.pumpAndSettle();
@@ -337,13 +337,13 @@ void main() {
       expect(_inCard('09 Dec 26'), findsOneWidget);
       expect(_inCard('Net Foreign Sell'), findsOneWidget);
       expect(_inCard('Net Foreign Buy'), findsNothing);
-      expect(_inCard('Rp 51,97 M'), findsOneWidget);
-      expect(find.text('Rp 454,18 M'), findsNothing);
+      expect(_inCard('Rp 51.97 B'), findsOneWidget);
+      expect(find.text('Rp 454.18 B'), findsNothing);
 
       svc.days.last.complete(_daySell(DateTime(2026, 12, 9)));
       await t.pumpAndSettle();
-      expect(_inCard('Rp 100 M'), findsOneWidget);
-      expect(_inCard('Rp 151,97 M'), findsOneWidget);
+      expect(_inCard('Rp 100 B'), findsOneWidget);
+      expect(_inCard('Rp 151.97 B'), findsOneWidget);
       expect(_inCard('Asing 40.00%'), findsOneWidget);
       expect(_inCard('Domestik 60.00%'), findsOneWidget);
       expect(_inCard('-86,000'), findsOneWidget);
@@ -354,11 +354,11 @@ void main() {
       await t.tap(_row('2026-12-10'));
       await t.pumpAndSettle();
       expect(_inCard('10 Dec 26'), findsOneWidget);
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
 
       await t.tap(_row('2026-12-09'));
       await t.pumpAndSettle();
-      expect(_inCard('Rp 151,97 M'), findsOneWidget);
+      expect(_inCard('Rp 151.97 B'), findsOneWidget);
       expect(svc.days, hasLength(2)); // tanggal yang sudah ada tidak diminta lagi
       expect(svc.series, hasLength(1));
     });
@@ -400,7 +400,7 @@ void main() {
 
       svc.days.last.complete(_daySell(DateTime(2026, 12, 9)));
       await t.pumpAndSettle();
-      expect(_inCard('Rp 151,97 M'), findsOneWidget);
+      expect(_inCard('Rp 151.97 B'), findsOneWidget);
     });
 
     testWidgets('jawaban rincian yang datang belakangan tidak menimpa tanggal lain', (WidgetTester t) async {
@@ -416,12 +416,12 @@ void main() {
       svc.days[1].complete(_daySell(DateTime(2026, 12, 9)));
       await t.pump();
       expect(_inCard('08 Dec 26'), findsOneWidget);
-      expect(_inCard('Rp 167,57 M'), findsOneWidget);
-      expect(find.text('Rp 151,97 M'), findsNothing);
+      expect(_inCard('Rp 167.57 B'), findsOneWidget);
+      expect(find.text('Rp 151.97 B'), findsNothing);
 
       svc.days[2].complete(_day10);
       await t.pumpAndSettle();
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
     });
 
     testWidgets('pilih lewat grafik: kartu pindah ke tanggal batang itu', (WidgetTester t) async {
@@ -434,7 +434,7 @@ void main() {
       expect(svc.days, hasLength(2));
       expect(_inCard('08 Dec 26'), findsOneWidget);
       expect(_inCard('Net Foreign Buy'), findsOneWidget);
-      expect(_inCard('Rp 167,57 M'), findsOneWidget);
+      expect(_inCard('Rp 167.57 B'), findsOneWidget);
 
       // Tanggal di luar seri diabaikan.
       _chart(t).onSelect(DateTime(2026, 12, 6));
@@ -471,8 +471,8 @@ void main() {
       svc.days.single.complete(_day10);
       await t.pumpAndSettle();
       expect(find.text('Gagal memuat foreign flow'), findsNothing);
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
     });
 
     testWidgets('seri gagal (server 500): kalimat umum, bukan isi galat', (WidgetTester t) async {
@@ -498,7 +498,7 @@ void main() {
       expect(_inCard('Rincian beli dan jual belum bisa dimuat.'), findsOneWidget);
       expect(_inCard('Server sedang bermasalah. Coba lagi beberapa saat lagi.'), findsOneWidget);
       expect(_inCard('Net Foreign Buy'), findsOneWidget);
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
       expect(find.text('Rincian beli dan jual belum tersedia untuk tanggal ini.'), findsNothing);
       expect(find.text('Gagal memuat foreign flow'), findsNothing);
       expect(_rows, findsNWidgets(23)); // grafik dan tabel tidak ikut gagal
@@ -510,7 +510,7 @@ void main() {
 
       svc.days.last.complete(_day10);
       await t.pumpAndSettle();
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
       expect(_inCard('Coba lagi'), findsNothing);
     });
 
@@ -524,7 +524,7 @@ void main() {
       expect(_inCard('Rincian beli dan jual belum bisa dimuat.'), findsOneWidget);
       expect(_inCard(_brake), findsOneWidget);
       expect(_inCard('Coba lagi'), findsOneWidget);
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
     });
 
     testWidgets('tanggal yang rinciannya gagal diminta lagi saat dipilih ulang', (WidgetTester t) async {
@@ -550,7 +550,7 @@ void main() {
       ]);
       svc.days.last.complete(_day10);
       await t.pumpAndSettle();
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
     });
 
     testWidgets('rincian kosong: tertulis belum tersedia, tanpa tombol', (WidgetTester t) async {
@@ -561,7 +561,7 @@ void main() {
       await t.pumpAndSettle();
 
       expect(_inCard('Rincian beli dan jual belum tersedia untuk tanggal ini.'), findsOneWidget);
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
       expect(find.text('Coba lagi'), findsNothing);
       expect(find.text('Foreign Buy'), findsNothing);
       expect(find.descendant(of: _card, matching: find.textContaining('Asing')), findsNothing);
@@ -589,7 +589,7 @@ void main() {
       );
       await t.pumpAndSettle();
 
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
       expect(_inCard('+374,241'), findsOneWidget);
       expect(find.textContaining('Asing '), findsNothing);
       expect(find.textContaining('Domestik'), findsNothing);
@@ -620,8 +620,8 @@ void main() {
 
       expect(_chart(t).points, hasLength(2));
       expect(_rows, findsNWidgets(2));
-      expect(_inRow('2026-12-09', '-Rp 51,97 M'), findsNWidgets(2)); // net dan F Flow sama di baris pertama
-      expect(_inRow('2026-12-10', '+Rp 172,12 M'), findsOneWidget);
+      expect(_inRow('2026-12-09', '-Rp 51.97 B'), findsNWidgets(2)); // net dan F Flow sama di baris pertama
+      expect(_inRow('2026-12-10', '+Rp 172.12 B'), findsOneWidget);
       expect(svc.dayDates, <DateTime>[DateTime(2026, 12, 10)]);
       expect(t.takeException(), isNull);
     });
@@ -631,7 +631,7 @@ void main() {
 
       expect(_chart(t).points, hasLength(1));
       expect(_rows, findsNWidgets(1));
-      expect(_inRow('2026-12-10', '+Rp 224,09 M'), findsNWidgets(2)); // net dan F Flow sama
+      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsNWidgets(2)); // net dan F Flow sama
       expect(find.text('Tidak ada transaksi asing pada rentang ini.'), findsNothing);
       expect(svc.dayDates, <DateTime>[DateTime(2026, 12, 10)]);
       expect(t.takeException(), isNull);
@@ -657,7 +657,7 @@ void main() {
       // Kartu tetap menampilkan baris terbaru seluruh seri.
       expect(_inCard('01 Sep 26'), findsOneWidget);
       expect(_inCard('Net Foreign Sell'), findsOneWidget);
-      expect(_inCard('Rp 2 M'), findsOneWidget);
+      expect(_inCard('Rp 2 B'), findsOneWidget);
       expect(find.text('Tidak ada transaksi asing pada rentang ini.'), findsOneWidget);
       expect(find.byType(ForeignFlowChart), findsNothing);
       expect(_rows, findsNothing);
@@ -667,7 +667,7 @@ void main() {
       expect(find.text('Tidak ada transaksi asing pada rentang ini.'), findsNothing);
       expect(_rows, findsNWidgets(2));
       expect(_chart(t).points, hasLength(2));
-      expect(_inRow('2026-09-01', '+Rp 3 M'), findsOneWidget);
+      expect(_inRow('2026-09-01', '+Rp 3 B'), findsOneWidget);
 
       await t.tap(find.text('3M'));
       await t.pumpAndSettle();
@@ -690,7 +690,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 250));
       expect(svc.series, hasLength(2));
       // Isi lama tetap di layar selama memuat ulang.
-      expect(_inCard('Rp 151,97 M'), findsOneWidget);
+      expect(_inCard('Rp 151.97 B'), findsOneWidget);
       expect(find.textContaining('Diperbarui 10 Dec 26, 19:31 WIB'), findsOneWidget);
 
       svc.series.last.complete(_series(asOf: DateTime.utc(2026, 12, 10, 13, 5)));
@@ -698,11 +698,11 @@ void main() {
       // Tanggal terpilih dipertahankan, dan rinciannya diminta lagi.
       expect(_inCard('09 Dec 26'), findsOneWidget);
       expect(svc.dayDates.sublist(2), <DateTime>[DateTime(2026, 12, 9)]);
-      expect(find.text('Rp 151,97 M'), findsNothing);
+      expect(find.text('Rp 151.97 B'), findsNothing);
       svc.days.last.complete(_daySell(DateTime(2026, 12, 9)));
       await t.pumpAndSettle();
 
-      expect(_inCard('Rp 151,97 M'), findsOneWidget);
+      expect(_inCard('Rp 151.97 B'), findsOneWidget);
       expect(find.textContaining('Diperbarui 10 Dec 26, 20:05 WIB'), findsOneWidget);
       // Rincian 10 Des yang tadi disimpan ikut dikosongkan.
       await t.tap(_row('2026-12-10'));
@@ -727,8 +727,8 @@ void main() {
 
       expect(find.text('Gagal memperbarui. $_brake'), findsOneWidget);
       expect(find.text('Gagal memuat foreign flow'), findsNothing);
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
       expect(_rows, findsNWidgets(23));
       expect(svc.days, hasLength(1)); // rincian yang disimpan tidak dibuang, tidak diminta lagi
       expect(t.takeException(), isNull);
@@ -790,7 +790,7 @@ void main() {
     testWidgets('layar sempit 320 dengan huruf 1,3x: tidak ada yang meluber', (WidgetTester t) async {
       final _FakeStocks svc = await _loaded(t, size: const Size(320, 640), textScale: 1.3);
       expect(t.takeException(), isNull);
-      expect(_inCard('Rp 454,18 M'), findsOneWidget);
+      expect(_inCard('Rp 454.18 B'), findsOneWidget);
       expect(_inCard('Domestik 38.91%'), findsOneWidget);
       // Judul mengecil, bukan terpotong: kode sahamnya harus tetap terbaca.
       expect(
@@ -889,7 +889,7 @@ void main() {
           onRetry: () {},
         ),
       );
-      expect(colorOf(t, 'Rp 224,09 M'), MarketColors.light.up);
+      expect(colorOf(t, 'Rp 224.09 B'), MarketColors.light.up);
 
       await show(
         t,
@@ -903,7 +903,7 @@ void main() {
         ),
       );
       expect(_inCard('Net Foreign Sell'), findsOneWidget);
-      expect(colorOf(t, 'Rp 51,97 M'), MarketColors.light.down);
+      expect(colorOf(t, 'Rp 51.97 B'), MarketColors.light.down);
       expect(find.textContaining('-Rp'), findsNothing);
     });
 
@@ -961,7 +961,7 @@ void main() {
           onRetry: () {},
         ),
       );
-      expect(_inCard('Rp 224,09 M'), findsOneWidget);
+      expect(_inCard('Rp 224.09 B'), findsOneWidget);
       expect(find.text('Foreign Buy'), findsNothing);
       expect(find.text('Coba lagi'), findsNothing);
       expect(find.bySemanticsLabel('Memuat rincian'), findsOneWidget);
@@ -1006,7 +1006,7 @@ void main() {
           onRetry: () {},
         ),
       );
-      expect(_inCard('Rp 100 Jt'), findsNWidgets(2)); // net dan Foreign Buy
+      expect(_inCard('Rp 100 M'), findsNWidgets(2)); // net dan Foreign Buy
       expect(_inCard('Rp 0'), findsOneWidget); // Foreign Sell memang nol
       expect(_inCard('Asing 100.00%'), findsOneWidget);
       expect(_inCard('Domestik 0.00%'), findsOneWidget);

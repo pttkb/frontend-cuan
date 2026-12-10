@@ -28,7 +28,7 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
   Offset _downAt = Offset.zero;
   bool _moved = false;
 
-  /// Label sumbu net: rupiah ringkas tanpa "Rp" supaya sumbunya sempit ("600 M", "-1,2 T").
+  /// Label sumbu net: rupiah ringkas tanpa "Rp" supaya sumbunya sempit ("600 B", "-1.2 T").
   static String _axisMoney(num value) => formatRupiahCompact(value).replaceFirst('Rp ', '');
 
   @override
