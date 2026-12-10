@@ -31,6 +31,12 @@ class ChartStatusView extends StatelessWidget {
           Icon(Icons.error_outline, color: cs.error),
           const SizedBox(height: 8),
           Text('Chart gagal dimuat', style: muted, textAlign: TextAlign.center),
+          const SizedBox(height: 4),
+          Text(
+            error!,
+            style: t.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            textAlign: TextAlign.center,
+          ),
           if (onRetry != null) ...[
             const SizedBox(height: 4),
             TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
@@ -51,6 +57,13 @@ class ChartStatusView extends StatelessWidget {
         ],
       );
     }
-    return Center(child: child);
+    return Center(
+      // Huruf besar di kotak yang pendek: isinya bisa digulir, bukan terpotong.
+      child: SingleChildScrollView(
+        primary: false,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: child,
+      ),
+    );
   }
 }
