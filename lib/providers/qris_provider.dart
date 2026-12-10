@@ -5,6 +5,7 @@ import 'package:cuan_app/data/model/checkout_response.dart';
 import 'package:cuan_app/data/model/qris_query_response.dart';
 import 'package:cuan_app/data/services/checkout_service.dart';
 import 'package:cuan_app/data/services/qris_service.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 /// Status QR yang sedang ditampilkan.
@@ -36,6 +37,10 @@ class QrisProvider extends ChangeNotifier {
 
   bool loading = false;
   String? error;
+
+  /// Checkout membership ditolak (409) karena user sudah member seumur hidup; pesannya di [error].
+  /// Mencoba lagi tidak ada gunanya.
+  bool alreadyMember = false;
 
   CheckoutResponse? current;
   QrisStatus status = QrisStatus.pending;
@@ -83,6 +88,7 @@ class QrisProvider extends ChangeNotifier {
     loading = true;
     checking = false;
     error = null;
+    alreadyMember = false;
     status = QrisStatus.pending;
     notifyListeners();
 
@@ -102,6 +108,10 @@ class QrisProvider extends ChangeNotifier {
       _startPolling();
     } catch (e) {
       loading = false;
+      alreadyMember =
+          packageCode != null &&
+          e is DioException &&
+          e.response?.statusCode == 409;
       error = friendlyError(
         e,
         fallback: 'Gagal memulai checkout. Silakan coba lagi.',
@@ -204,6 +214,7 @@ class QrisProvider extends ChangeNotifier {
     loading = false;
     checking = false;
     error = null;
+    alreadyMember = false;
     status = QrisStatus.pending;
     notifyListeners();
   }

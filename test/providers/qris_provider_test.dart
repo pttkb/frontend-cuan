@@ -3,12 +3,17 @@ import 'package:cuan_app/data/model/qris_query_response.dart';
 import 'package:cuan_app/data/services/checkout_service.dart';
 import 'package:cuan_app/data/services/qris_service.dart';
 import 'package:cuan_app/providers/qris_provider.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fake_async/fake_async.dart';
 
 class _FakeCheckout implements CheckoutService {
   int n = 0;
   String? lastJournalId;
+
+  /// Diisi: checkout gagal dengan galat ini.
+  Object? error;
+
   @override
   Future<CheckoutResponse> checkout({
     String? packageCode,
@@ -18,6 +23,8 @@ class _FakeCheckout implements CheckoutService {
   }) async {
     n++;
     lastJournalId = journalId;
+    final Object? failure = error;
+    if (failure != null) throw failure;
     return CheckoutResponse(
       ok: true,
       reusedInvoice: false,
@@ -58,6 +65,22 @@ class _FakeQris implements QrisService {
       status: paid ? 'paid' : 'pending',
     );
   }
+}
+
+const String _lifetimeDetail =
+    'Kamu sudah member seumur hidup. Tidak perlu membayar lagi.';
+
+DioException _httpError(int status, String detail) {
+  final RequestOptions request = RequestOptions(path: '/checkout');
+  return DioException.badResponse(
+    statusCode: status,
+    requestOptions: request,
+    response: Response<Object?>(
+      requestOptions: request,
+      statusCode: status,
+      data: <String, dynamic>{'detail': detail},
+    ),
+  );
 }
 
 void main() {
@@ -288,4 +311,59 @@ void main() {
       });
     },
   );
+
+  group('sudah member seumur hidup (checkout membership dijawab 409)', () {
+    late _FakeCheckout checkout;
+    late QrisProvider p;
+
+    setUp(() {
+      checkout = _FakeCheckout();
+      p = QrisProvider(checkout, _FakeQris(Duration.zero));
+    });
+
+    tearDown(() => p.dispose());
+
+    test('alreadyMember dengan pesan backend', () async {
+      checkout.error = _httpError(409, _lifetimeDetail);
+      await p.startCheckout(packageCode: 'LIFETIME');
+      expect(p.alreadyMember, isTrue);
+      expect(p.error, _lifetimeDetail);
+      expect(p.current, isNull);
+      expect(p.loading, isFalse);
+    });
+
+    test('galat lain: bukan alreadyMember', () async {
+      final List<Object> errors = <Object>[
+        _httpError(500, 'x'),
+        _httpError(422, 'x'),
+        Exception('Gateway QRIS sedang sibuk.'),
+      ];
+      for (final Object error in errors) {
+        checkout.error = error;
+        await p.startCheckout(packageCode: 'LIFETIME');
+        expect(p.alreadyMember, isFalse, reason: '$error');
+        expect(p.error, isNotNull);
+      }
+    });
+
+    test('409 saat membeli journal: bukan alreadyMember', () async {
+      checkout.error = _httpError(409, 'x');
+      await p.startCheckout(journalId: 'j1');
+      expect(p.alreadyMember, isFalse);
+    });
+
+    test('checkout berikutnya dan logout: kembali bersih', () async {
+      checkout.error = _httpError(409, _lifetimeDetail);
+      await p.startCheckout(packageCode: 'LIFETIME');
+      checkout.error = null;
+      await p.startCheckout(packageCode: 'WEEK');
+      expect(p.alreadyMember, isFalse);
+
+      checkout.error = _httpError(409, _lifetimeDetail);
+      await p.startCheckout(packageCode: 'LIFETIME');
+      expect(p.alreadyMember, isTrue);
+      p.reset();
+      expect(p.alreadyMember, isFalse);
+    });
+  });
 }
