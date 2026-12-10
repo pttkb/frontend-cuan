@@ -424,26 +424,26 @@ void main() {
       expect(_inCard('Rp 454.18 B'), findsOneWidget);
     });
 
-    testWidgets('pilih lewat grafik: kartu pindah ke tanggal batang itu', (WidgetTester t) async {
+    testWidgets('ketuk atau tahan grafik: tanggal kartu tetap, server tidak dipanggil', (
+      WidgetTester t,
+    ) async {
       final _FakeStocks svc = await _loaded(t);
+      final Offset center = t.getCenter(find.byType(SfCartesianChart));
 
-      _chart(t).onSelect(DateTime(2026, 12, 8));
-      await t.pump();
-
-      expect(svc.dayDates.last, DateTime(2026, 12, 8));
-      expect(svc.days, hasLength(2));
-      expect(_inCard('08 Dec 26'), findsOneWidget);
-      expect(_inCard('Net Foreign Buy'), findsOneWidget);
-      expect(_inCard('Rp 167.57 B'), findsOneWidget);
-
-      // Tanggal di luar seri diabaikan.
-      _chart(t).onSelect(DateTime(2026, 12, 6));
-      await t.pump();
-      expect(svc.days, hasLength(2));
-      expect(_inCard('08 Dec 26'), findsOneWidget);
-
-      svc.days.last.complete(_daySell(DateTime(2026, 12, 8)));
+      await t.tapAt(center - const Offset(0, 20));
       await t.pumpAndSettle();
+      final TestGesture finger = await t.startGesture(center);
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(SfCartesianChart), matching: find.text('24 Nov 26')),
+        findsOneWidget, // rincian di grafik
+      );
+      await finger.up();
+      await t.pumpAndSettle();
+
+      expect(svc.dayDates, <DateTime>[DateTime(2026, 12, 10)]);
+      expect(_inCard('10 Dec 26'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
 
@@ -1052,17 +1052,15 @@ void main() {
     Offset onBar(WidgetTester t) =>
         t.getCenter(find.byType(SfCartesianChart)) - const Offset(0, 50);
 
-    Future<List<DateTime>> show(WidgetTester t, List<ForeignFlowPoint> data) async {
+    Future<void> show(WidgetTester t, List<ForeignFlowPoint> data) async {
       await t.binding.setSurfaceSize(const Size(600, 500));
       addTearDown(() => t.binding.setSurfaceSize(null));
-      final List<DateTime> selected = <DateTime>[];
       await t.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ForeignFlowChart(points: data, onSelect: selected.add)),
+          home: Scaffold(body: ForeignFlowChart(points: data)),
         ),
       );
       await t.pumpAndSettle();
-      return selected;
     }
 
     testWidgets('legenda dan grafik tampil', (WidgetTester t) async {
@@ -1120,60 +1118,87 @@ void main() {
       expect(chart.axes.single.isVisible, isTrue);
     });
 
-    testWidgets('ketuk batang memanggil onSelect dengan tanggal batang itu', (WidgetTester t) async {
-      final List<DateTime> selected = await show(t, points(<double>[-100, 300, -100]));
-
-      // Batang tengah (positif) memenuhi bagian tengah area grafik.
-      await t.tapAt(onBar(t));
+    /// Teks di kotak rincian (muncul selama grafik ditahan), dikenali dari tanggalnya.
+    Future<TestGesture> hold(WidgetTester t, Offset at) async {
+      final TestGesture finger = await t.startGesture(at);
+      await t.pump(const Duration(seconds: 1));
       await t.pumpAndSettle();
+      return finger;
+    }
 
-      expect(selected, <DateTime>[DateTime(2026, 12, 8)]);
-    });
-
-    testWidgets('menggulir halaman dengan jari di atas batang tidak memilih tanggal', (
+    testWidgets('tahan grafik: rincian tanggal itu muncul, ikut digeser, hilang saat dilepas', (
       WidgetTester t,
     ) async {
-      await t.binding.setSurfaceSize(const Size(400, 600));
-      addTearDown(() => t.binding.setSurfaceSize(null));
-      final ScrollController scroll = ScrollController();
-      addTearDown(scroll.dispose);
-      final List<DateTime> selected = <DateTime>[];
-      await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              controller: scroll,
-              child: Column(
-                children: <Widget>[
-                  const SizedBox(height: 200),
-                  ForeignFlowChart(points: points(<double>[-100, 300, -100]), onSelect: selected.add),
-                  const SizedBox(height: 1500),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      await t.pumpAndSettle();
+      await show(t, points(<double>[-100, 224085987500, -51965312500]));
+      expect(find.text('Net F Buy'), findsOneWidget); // legenda
 
-      TestGesture finger = await t.startGesture(onBar(t));
-      for (int i = 0; i < 8; i++) {
-        await finger.moveBy(const Offset(0, -20));
-        await t.pump(const Duration(milliseconds: 16));
+      final TestGesture finger = await hold(t, onBar(t));
+      expect(find.text('08 Dec 26'), findsOneWidget);
+      expect(find.text('Harga'), findsNWidgets(2)); // legenda dan rincian
+      expect(find.text('6,001'), findsOneWidget);
+      expect(find.text('Net F Buy'), findsNWidgets(2));
+      expect(find.text('224.09 B'), findsOneWidget);
+
+      await finger.moveBy(const Offset(150, 0));
+      await t.pumpAndSettle();
+      expect(find.text('08 Dec 26'), findsNothing);
+      expect(find.text('09 Dec 26'), findsOneWidget);
+      expect(find.text('6,002'), findsOneWidget);
+      expect(find.text('Net F Sell'), findsNWidgets(2));
+      expect(find.text('-51.97 B'), findsOneWidget);
+
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(find.text('09 Dec 26'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('kotak rincian selalu di atas grafik dan tidak keluar dari tepinya', (
+      WidgetTester t,
+    ) async {
+      await show(t, points(<double>[-100, 300, -100]));
+      final Rect chart = t.getRect(find.byType(SfCartesianChart));
+      final Set<double> tops = <double>{};
+      for (final (double dx, String date) in <(double, String)>[
+        (60, '07 Dec 26'),
+        (300, '08 Dec 26'),
+        (520, '09 Dec 26'),
+      ]) {
+        final TestGesture finger = await hold(t, Offset(chart.left + dx, chart.center.dy));
+        final Rect box = t.getRect(
+          find.ancestor(of: find.text(date), matching: find.byType(Container)).first,
+        );
+        expect(chart.contains(box.topLeft) && chart.contains(box.bottomRight), isTrue, reason: '$date $box');
+        tops.add(box.top);
+        await finger.up();
+        await t.pumpAndSettle();
       }
-      await t.pump(const Duration(milliseconds: 200));
-      await finger.up();
-      await t.pumpAndSettle();
-      expect(scroll.offset, greaterThan(100));
-      expect(selected, isEmpty); // tiap tanggal yang terpilih berarti 1-2 hit Invezgo
+      expect(tops, hasLength(1));
+      expect(tops.single, lessThan(chart.top + 30));
+    });
 
-      // Jari yang bergeser sedikit tetap dihitung ketukan.
-      finger = await t.startGesture(onBar(t));
-      await finger.moveBy(const Offset(0, -4));
-      await t.pump(const Duration(milliseconds: 16));
+    testWidgets('tahan hari tanpa harga penutupan: baris harga tidak ditulis', (WidgetTester t) async {
+      await show(t, points(<double>[-100, 300, -100], withClose: false));
+      final TestGesture finger = await hold(t, onBar(t));
+      expect(find.text('08 Dec 26'), findsOneWidget);
+      expect(find.text('Harga'), findsOneWidget); // legenda saja
       await finger.up();
       await t.pumpAndSettle();
-      expect(selected, <DateTime>[DateTime(2026, 12, 8)]);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('ketuk sebentar atau gulir di atas grafik: rincian tidak muncul', (WidgetTester t) async {
+      await show(t, points(<double>[-100, 300, -100]));
+      final TestGesture finger = await t.startGesture(onBar(t));
+      await t.pump(const Duration(milliseconds: 300)); // belum cukup lama untuk dihitung menahan
+      expect(find.text('08 Dec 26'), findsNothing);
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(find.text('08 Dec 26'), findsNothing);
+
+      await t.dragFrom(onBar(t), const Offset(0, -80));
+      await t.pumpAndSettle();
+      expect(find.text('08 Dec 26'), findsNothing);
     });
 
     testWidgets('satu titik dan titik tanpa harga penutupan tidak melempar galat', (WidgetTester t) async {

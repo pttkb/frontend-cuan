@@ -128,7 +128,6 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
   }
 
   void _select(DateTime date) {
-    if (!_byDate.containsKey(date)) return;
     setState(() => _selected = date);
     _loadDay(date);
     _showCard();
@@ -264,7 +263,7 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                     ),
                   )
                 else ...<Widget>[
-                  ForeignFlowChart(points: view, onSelect: _select),
+                  ForeignFlowChart(points: view),
                   const SizedBox(height: 16),
                   const _TableHeader(),
                 ],
