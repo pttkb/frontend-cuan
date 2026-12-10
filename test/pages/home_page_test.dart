@@ -72,8 +72,8 @@ class _Env {
     openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
   );
 
-  Future<void> start(WidgetTester t) async {
-    t.view.physicalSize = const Size(1080, 2400);
+  Future<void> start(WidgetTester t, {double width = 1080}) async {
+    t.view.physicalSize = Size(width, 2400);
     t.view.devicePixelRatio = 2.5;
     addTearDown(t.view.reset);
     await initializeDateFormatting('id_ID');
@@ -184,6 +184,22 @@ void main() {
       await _frames(t);
       expect(_axisLabels(t).first, '09:00');
       expect(find.text(today), findsOneWidget);
+
+      await env.stop(t);
+    });
+
+    testWidgets('baris rentang tidak bergeser saat tulisan perubahan memanjang', (t) async {
+      final _Env env = _Env();
+      // Huruf tes jauh lebih lebar dari huruf asli: di lebar ini tulisannya muat seperti di HP.
+      await env.start(t, width: 1500);
+      env.ticks();
+      await _frames(t);
+      final double top = t.getTopLeft(find.byType(ChipSegmentRow)).dy;
+
+      await t.tap(find.text('1W'));
+      await _frames(t);
+      expect(find.text('-1717.00  (-24.51%)'), findsOneWidget);
+      expect(t.getTopLeft(find.byType(ChipSegmentRow)).dy, top);
 
       await env.stop(t);
     });

@@ -428,7 +428,8 @@ class _HomePageState extends State<HomePage>
                                       });
                                     },
                                   ),
-                                  const Spacer(),
+                                  if (headerView != IhsgHeaderView.value)
+                                    const Spacer(),
                                   if (headerView == IhsgHeaderView.skeleton)
                                     const Shimmer(
                                       child: Column(
@@ -448,7 +449,9 @@ class _HomePageState extends State<HomePage>
                                       size: 18,
                                     )
                                   else if (headerView == IhsgHeaderView.value)
-                                    Flexible(
+                                    // Seluruh sisa lebar: kalau dibagi dengan Spacer, perubahan yang
+                                    // panjang (1W, YTD) mengecil dan menggeser baris rentang.
+                                    Expanded(
                                       // Rata kanan juga saat baris perubahan tidak ada (chart gagal).
                                       child: Align(
                                         alignment: Alignment.centerRight,
