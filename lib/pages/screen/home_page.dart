@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
+import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/freshness_label.dart';
@@ -1172,75 +1173,69 @@ class _IhsgCandleChart extends StatefulWidget {
 }
 
 class _IhsgCandleChartState extends State<_IhsgCandleChart> {
-  TrackballBehavior _trackball = TrackballBehavior(enable: true);
-  Ohlc? _selected;
-  Timer? _resetTimer;
+  /// Lama kotak detail bertahan sesudah jari diangkat.
+  static const Duration _detailFor = Duration(seconds: 3);
+
+  /// Sama dengan grafik Foreign Flow dan detail saham; bedanya, di sini cukup 1x ketuk.
+  final TrackballBehavior _trackball = TrackballBehavior(
+    enable: true,
+    activationMode: ActivationMode.singleTap,
+    shouldAlwaysShow: true, // hilangnya bersama kotaknya, lihat [_hideDetail]
+    lineType: TrackballLineType.vertical,
+    lineColor: Colors.grey,
+    lineDashArray: const <double>[4, 4],
+    tooltipSettings: const InteractiveTooltip(enable: false),
+  );
+
+  /// Candle yang diketuk. Chart yang digambar ulang membuang garis tegaknya, jadi selama kotaknya
+  /// tampil kartunya ([_card]) tidak dibangun ulang, juga saat harga live masuk.
+  final ValueNotifier<Ohlc?> _selected = ValueNotifier<Ohlc?>(null);
+  Widget? _card;
+  Timer? _hideTimer;
   bool _boxOnRight = false;
 
   @override
-  void initState() {
-    super.initState();
-
-    // _trackball = TrackballBehavior(
-    //   enable: true,
-    //   // activationMode: ActivationMode.longPress,
-    //   activationMode: ActivationMode.singleTap,
-    //   tooltipDisplayMode:
-    //       TrackballDisplayMode.groupAllPoints, // Biar muncul kotak detail
-    //   lineType: TrackballLineType.vertical,
-    //   lineColor: widget.gridColor.withOpacity(.6),
-    //   lineWidth: 1,
-    //   markerSettings: const TrackballMarkerSettings(
-    //     markerVisibility: TrackballVisibilityMode.visible,
-    //     height: 10,
-    //     width: 10,
-    //     borderWidth: 2,
-    //     color: Colors.white,
-    //   ), // 👇 TAMBAHKAN INI BIAR MUNCUL KOTAK DETAIL 👇
-    //   tooltipSettings: const InteractiveTooltip(
-    //     enable: true,
-    //     // format: 'point.x : point.y', // Format tulisan di dalam kotak
-    //     color: Colors.black87, // Warna background kotak
-    //   ),
-    _trackball = TrackballBehavior(
-      enable: true,
-      activationMode: ActivationMode.singleTap,
-      lineType: TrackballLineType.vertical,
-      lineColor: widget.gridColor.withOpacity(.8),
-      lineWidth: 1,
-      // MATIKAN tooltip bawaan trackball biar ga bentrok sama TooltipBehavior
-      tooltipSettings: const InteractiveTooltip(enable: false),
-      markerSettings: const TrackballMarkerSettings(
-        markerVisibility: TrackballVisibilityMode.visible,
-        height: 10,
-        width: 10,
-        borderWidth: 2,
-        color: Colors.white,
-      ),
-    );
+  void didUpdateWidget(_IhsgCandleChart old) {
+    super.didUpdateWidget(old);
+    // Garis <-> candle harus langsung terlihat.
+    if (old.isCandle != widget.isCandle) _clearDetail();
   }
 
   @override
   void dispose() {
-    _resetTimer?.cancel(); // <- TAMBAHKAN INI
+    _hideTimer?.cancel();
+    _selected.dispose();
     super.dispose();
   }
 
-  void _scheduleReset() {
-    _resetTimer?.cancel();
-    _resetTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) {
-        setState(() => _selected = null);
-      }
-    });
+  void _clearDetail() {
+    _hideTimer?.cancel();
+    _trackball.hide();
+    _selected.value = null;
+  }
+
+  void _hideDetail() {
+    if (_selected.value != null) setState(_clearDetail);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_card == null || _selected.value == null) _card = _buildCard(context);
+    return Listener(
+      onPointerDown: (_) => _hideTimer?.cancel(),
+      onPointerUp: (_) {
+        _hideTimer?.cancel();
+        _hideTimer = Timer(_detailFor, _hideDetail);
+      },
+      onPointerCancel: (_) => _hideDetail(),
+      child: _card,
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final candles = widget.candles;
     final last = candles.isNotEmpty ? candles.last : null;
-    final cur = _selected ?? last;
 
     final chartColor = widget.isUp ? widget.upColor : widget.downColor;
     final double animationMs = MediaQuery.disableAnimationsOf(context)
@@ -1348,37 +1343,35 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (cur != null)
+        if (last != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Wrap(
-              // ... (Kodingan Wrap berisi Text tanggal dan O H L C lu biarkan sama) ...
-              spacing: 14,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  // xType == DateTimeIntervalType.hours
-                  //     ? DateFormat('dd MMM, HH:mm').format(
-                  //         cur.time,
-                  //       ) // Format jam (intraday)
-                  //     : DateFormat(
-                  //         'dd MMM yyyy',
-                  //       ).format(cur.time), // Format tanggal (harian)
-                  is1D
-                      ? 'Pukul ${DateFormat('HH:mm').format(_toWib(cur.time))}'
-                      : DateFormat('dd MMM yyyy').format(_toWib(cur.time)),
-                  style: TextStyle(
-                    color: cs.primary, // Biar warnanya nyala pakai warna tema
-                    fontWeight: FontWeight.w700,
-                    fontSize: 11,
-                  ),
-                ),
-                _kv('O', _fmt(cur.open), cs),
-                _kv('H', _fmt(cur.high), cs),
-                _kv('L', _fmt(cur.low), cs),
-                _kv('C', _fmt(cur.close), cs),
-              ],
+            child: ValueListenableBuilder<Ohlc?>(
+              valueListenable: _selected,
+              builder: (context, selected, _) {
+                final Ohlc cur = selected ?? last;
+                return Wrap(
+                  spacing: 14,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      is1D
+                          ? 'Pukul ${DateFormat('HH:mm').format(_toWib(cur.time))}'
+                          : DateFormat('dd MMM yyyy').format(_toWib(cur.time)),
+                      style: TextStyle(
+                        color: cs.primary, // Biar warnanya nyala pakai warna tema
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                      ),
+                    ),
+                    _kv('O', _fmt(cur.open), cs),
+                    _kv('H', _fmt(cur.high), cs),
+                    _kv('L', _fmt(cur.low), cs),
+                    _kv('C', _fmt(cur.close), cs),
+                  ],
+                );
+              },
             ),
           ),
         SizedBox(
@@ -1480,120 +1473,51 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                 onTrackballPositionChanging: (args) {
                   final i = args.chartPointInfo.dataPointIndex;
                   if (i != null && i >= 0 && i < validCandles.length) {
-                    setState(() {
-                      _selected = validCandles[i];
-                      _boxOnRight = i < (validCandles.length / 2);
-                    });
-                    _scheduleReset();
+                    _boxOnRight = i < (validCandles.length / 2);
+                    _selected.value = validCandles[i];
                   }
                 },
               ),
-              if (_selected != null)
-                Positioned(
-                  top: 8,
-                  left: _boxOnRight ? null : 12,
-                  right: _boxOnRight ? 12 : null,
-                  child: IgnorePointer(
-                    child: Builder(
-                      builder: (context) {
-                        final cur = _selected!;
-                        // final dateLabel = xType == DateTimeIntervalType.hours
-                        //     ? DateFormat('dd MMM yyyy, HH:mm').format(cur.time)
-                        //     : DateFormat('dd MMM yyyy').format(cur.time);
-                        final displayTime = _toWib(cur.time);
-                        final dateLabel = is1D
-                            ? DateFormat('HH:mm').format(displayTime)
-                            : DateFormat('dd MMM yyyy').format(displayTime);
+              ValueListenableBuilder<Ohlc?>(
+                valueListenable: _selected,
+                builder: (context, cur, _) {
+                  if (cur == null) return const SizedBox.shrink();
+                  final displayTime = _toWib(cur.time);
 
-                        final refPrice = (is1D && widget.prevClose != null)
-                            ? widget.prevClose!
-                            : cur.open; // fallback buat range selain 1D atau kalau prevClose belum ada
-                        final chg = cur.close - refPrice;
-                        final pct = refPrice == 0
-                            ? 0.0
-                            : (chg / refPrice) * 100;
-                        final naik = chg >= 0;
-                        final chgColor = naik
-                            ? widget.upColor
-                            : widget.downColor;
-                        Widget row(String k, String v, {Color? color}) =>
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: 1.5,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    width: 48,
-                                    child: Text(
-                                      k,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    v,
-                                    style: TextStyle(
-                                      color: color ?? Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
+                  final refPrice = (is1D && widget.prevClose != null)
+                      ? widget.prevClose!
+                      : cur.open; // fallback buat range selain 1D atau kalau prevClose belum ada
+                  final chg = cur.close - refPrice;
+                  final pct = refPrice == 0 ? 0.0 : (chg / refPrice) * 100;
+                  final String sign = chg >= 0 ? '+' : '';
 
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
+                  // Hanya Chg yang berwarna: High/Low bukan naik/turun.
+                  ChartDetailRow row(String label, String value, {Color? color}) =>
+                      (label: label, value: value, marker: null, valueColor: color);
+                  return Positioned(
+                    top: 8,
+                    left: _boxOnRight ? null : 12,
+                    right: _boxOnRight ? 12 : null,
+                    child: IgnorePointer(
+                      child: ChartDetailBox(
+                        title: DateFormat(is1D ? 'HH:mm' : 'dd MMM yyyy').format(displayTime),
+                        rows: <ChartDetailRow>[
+                          row('High', _fmt(cur.high)),
+                          row('Low', _fmt(cur.low)),
+                          row('Open', _fmt(cur.open)),
+                          row('Close', _fmt(cur.close)),
+                          row('Volume', _fmtVolume(cur.volume)),
+                          row(
+                            'Chg',
+                            '$sign${chg.toStringAsFixed(0)} ($sign${pct.toStringAsFixed(2)}%)',
+                            color: chg >= 0 ? widget.upColor : widget.downColor,
                           ),
-                          decoration: BoxDecoration(
-                            color: Colors.black87,
-                            borderRadius: BorderRadius.circular(8),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black38,
-                                blurRadius: 6,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                dateLabel,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 11,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              // High/Low bukan naik/turun: tanpa warna.
-                              row('High', _fmt(cur.high)),
-                              row('Low', _fmt(cur.low)),
-                              row('Open', _fmt(cur.open)),
-                              row('Close', _fmt(cur.close)),
-                              row('Volume', _fmtVolume(cur.volume)),
-                              row(
-                                'Chg',
-                                '${naik ? '+' : ''}${chg.toStringAsFixed(0)} '
-                                    '(${naik ? '+' : ''}${pct.toStringAsFixed(2)}%)',
-                                color: chgColor,
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                        ],
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
+              ),
             ],
           ),
         ),

@@ -2169,7 +2169,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
 
               // High/Low bukan naik/turun: tanpa warna.
               ChartDetailRow row(String label, String value) =>
-                  (label: label, value: value, marker: null);
+                  (label: label, value: value, marker: null, valueColor: null);
               return Positioned(
                 top: 8,
                 left: _boxOnRight ? null : 12,

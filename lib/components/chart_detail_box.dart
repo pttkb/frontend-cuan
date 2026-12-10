@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-/// Satu baris di [ChartDetailBox]; [marker] = warna kotak penandanya, kalau ada.
-typedef ChartDetailRow = ({String label, String value, Color? marker});
+/// Satu baris di [ChartDetailBox]; [marker] = warna kotak penandanya dan [valueColor] = warna
+/// nilainya, kalau ada.
+typedef ChartDetailRow = ({String label, String value, Color? marker, Color? valueColor});
 
-/// Kotak rincian yang muncul selama grafik ditahan.
+/// Kotak rincian yang muncul saat grafik ditahan atau diketuk.
 class ChartDetailBox extends StatelessWidget {
   const ChartDetailBox({super.key, required this.title, required this.rows});
 
@@ -43,7 +44,10 @@ class ChartDetailBox extends StatelessWidget {
                   Text(row.label, style: text.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                   const SizedBox(width: 16),
                   const Spacer(),
-                  Text(row.value, style: text.labelSmall?.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    row.value,
+                    style: text.labelSmall?.copyWith(fontWeight: FontWeight.w600, color: row.valueColor),
+                  ),
                 ],
               ),
           ],

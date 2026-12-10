@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/data/model/chart_payload.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
@@ -9,6 +10,7 @@ import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
+import 'package:cuan_app/styles/market_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -72,7 +74,7 @@ class _Env {
     openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
   );
 
-  Future<void> start(WidgetTester t, {double width = 1080}) async {
+  Future<void> start(WidgetTester t, {double width = 1080, ThemeData? theme}) async {
     t.view.physicalSize = Size(width, 2400);
     t.view.devicePixelRatio = 2.5;
     addTearDown(t.view.reset);
@@ -80,7 +82,7 @@ class _Env {
     await t.pumpWidget(
       ChangeNotifierProvider<StocksProvider>.value(
         value: stocks,
-        child: MaterialApp(theme: AppTheme.light, home: const HomePage()),
+        child: MaterialApp(theme: theme ?? AppTheme.light, home: const HomePage()),
       ),
     );
     await _frames(t);
@@ -91,12 +93,12 @@ class _Env {
       connect.sockets.where((FakeWebSocket s) => !s.closedByClient).toList();
 
   /// Sambungkan semuanya, lalu kirim harga: IHSG 5.288 naik 25, BBCA Rp 6.000.
-  void ticks() {
+  void ticks({int last = 5288}) {
     for (final FakeWebSocket s in open()) {
       s.accept();
       s.serverSend(
         s.uri.path == '/ws/ihsg'
-            ? '{"type":"ihsg_tick","data":{"last":5288,"change_point":25,"change_pct":0.48,'
+            ? '{"type":"ihsg_tick","data":{"last":$last,"change_point":25,"change_pct":0.48,'
                   '"data_date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}'
             : '{"type":"tick","data":{"BBCA":{"last":6000,"change_point":125,"change_pct":2.13,'
                   '"date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}}',
@@ -238,6 +240,118 @@ void main() {
       await t.tap(find.byIcon(Icons.candlestick_chart));
       await _frames(t);
       expect(duration(), 0, reason: 'mode candle');
+
+      await env.stop(t);
+    });
+  });
+
+  group('kotak detail IHSG', () {
+    final Finder box = find.byType(ChartDetailBox);
+    SfCartesianChart chart(WidgetTester t) => t.widget(find.byType(SfCartesianChart));
+
+    /// Ketuk candle pukul 10:00-an, di tengah chart.
+    Future<void> tapChart(WidgetTester t) async {
+      await t.tapAt(t.getCenter(find.byType(SfCartesianChart)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+
+    for (final (String mode, ThemeData theme) in <(String, ThemeData)>[
+      ('terang', AppTheme.light),
+      ('gelap', AppTheme.dark),
+    ]) {
+      testWidgets('mode $mode: 1x ketuk, kotak dan garisnya tampil 3 detik', (t) async {
+        final _Env env = _Env();
+        await env.start(t, theme: theme);
+        env.ticks();
+        await _frames(t);
+        expect(box, findsNothing);
+
+        await tapChart(t);
+        final ChartDetailBox detail = t.widget(box);
+        expect(detail.title, matches(RegExp(r'^\d\d:\d\d$')));
+        expect(<String>[for (final ChartDetailRow row in detail.rows) '${row.label} ${row.value}'], <String>[
+          'High 7010',
+          'Low 6990',
+          'Open 7000',
+          'Close 7005',
+          'Volume 1',
+          'Chg +1742 (+33.10%)', // dari penutupan kemarin: 5288 - 25
+        ]);
+        final BoxDecoration deco =
+            t.widget<Container>(find.descendant(of: box, matching: find.byType(Container)).first).decoration!
+                as BoxDecoration;
+        expect(deco.color!.withValues(alpha: 1), theme.colorScheme.surface, reason: 'warna kotak ikut mode');
+        final TrackballBehavior line = chart(t).trackballBehavior!;
+        expect(line.chartPointInfo, isNotEmpty, reason: 'garis tegaknya tampil');
+        expect(line.lineDashArray, <double>[4, 4], reason: 'sama dengan Foreign Flow');
+
+        env.ticks(last: 5300);
+        await t.pump(const Duration(seconds: 2));
+        expect(box, findsOneWidget);
+        expect(line.chartPointInfo, isNotEmpty, reason: 'harga live masuk: garisnya tidak hilang');
+
+        await t.pump(const Duration(milliseconds: 1500));
+        await t.pump();
+        expect(box, findsNothing);
+        expect(line.chartPointInfo, isEmpty, reason: 'garis hilang bersama kotaknya');
+
+        await env.stop(t);
+      });
+    }
+
+    testWidgets('selama jari menempel kotaknya tetap ada, ikut digeser', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      await tapChart(t); // hitungan 3 detik dari ketukan ini tidak berlaku lagi
+      await t.pump(const Duration(seconds: 2));
+      final TestGesture finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      await t.pump(const Duration(seconds: 5));
+      final String first = t.widget<ChartDetailBox>(box).title;
+
+      await finger.moveBy(const Offset(60, 0));
+      await t.pump(const Duration(seconds: 5));
+      expect(t.widget<ChartDetailBox>(box).title.compareTo(first), greaterThan(0));
+      expect(chart(t).trackballBehavior!.chartPointInfo, isNotEmpty);
+
+      await finger.up();
+      await t.pump(const Duration(milliseconds: 3100));
+      expect(box, findsNothing);
+
+      await env.stop(t);
+    });
+
+    testWidgets('warna Chg: hijau naik, merah turun', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      Color? chg() => t.widget<ChartDetailBox>(box).rows.last.valueColor;
+      final MarketColors market = AppTheme.light.extension<MarketColors>()!;
+
+      env.ticks();
+      await _frames(t);
+      await tapChart(t);
+      expect(chg(), market.up);
+
+      await t.pump(const Duration(milliseconds: 3100));
+      env.ticks(last: 8000);
+      await _frames(t);
+      await tapChart(t);
+      expect(chg(), market.down);
+      final Text value = t.widget(find.textContaining('-970'));
+      expect(value.style?.color, market.down);
+
+      await env.stop(t);
+    });
+
+    testWidgets('ganti bentuk chart selagi kotaknya tampil: langsung berganti', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      await tapChart(t);
+      expect(box, findsOneWidget);
+
+      await t.tap(find.byIcon(Icons.candlestick_chart));
+      await t.pump();
+      expect(box, findsNothing);
+      expect(chart(t).series.single, isA<CandleSeries<Ohlc, DateTime>>());
 
       await env.stop(t);
     });

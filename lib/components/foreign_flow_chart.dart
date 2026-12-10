@@ -161,11 +161,13 @@ class _PointDetail extends StatelessWidget {
             label: 'Harga',
             value: formatPriceFull(close),
             marker: Theme.of(context).colorScheme.onSurface.withValues(alpha: .8),
+            valueColor: null,
           ),
         (
           label: buy ? 'Net F Buy' : 'Net F Sell',
           value: _money(point.net, decimals: 2),
           marker: buy ? market.up : market.down,
+          valueColor: null,
         ),
       ],
     );
