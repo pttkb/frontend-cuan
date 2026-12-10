@@ -25,13 +25,21 @@ import '../support/fake_web_socket.dart';
 class _FakeStocks implements StocksService {
   bool down = false;
 
+  /// Nama perusahaan dari backend; null = sama dengan kode sahamnya.
+  String? companyName;
+
   /// Candle per timeframe ("1d", "5m"); yang tidak ada = chart kosong.
   Map<String, List<CandleItem>> candles = <String, List<CandleItem>>{};
 
   @override
   Future<StockDetail> getDetail(String ticker) async {
     if (down) throw Exception('offline');
-    return StockDetail(ticker: ticker, companyName: ticker, lastPrice: 1000, prevClose: 990);
+    return StockDetail(
+      ticker: ticker,
+      companyName: companyName ?? ticker,
+      lastPrice: 1000,
+      prevClose: 990,
+    );
   }
 
   @override
@@ -109,9 +117,10 @@ class _Env {
     );
   }
 
-  /// Harga live tanpa tanggal, jadi tanpa label jam: yang diuji di sini hanya harganya.
-  void tick(num last, num change, num pct) => connect.last.serverSend(
-    '{"type":"tick","data":{"BBCA":{"last":$last,"change_point":$change,"change_pct":$pct}}}',
+  /// Harga live. Tanpa [date] tidak ada label jam: yang diuji hanya harganya.
+  void tick(num last, num change, num pct, {String? date}) => connect.last.serverSend(
+    '{"type":"tick","data":{"BBCA":{"last":$last,"change_point":$change,"change_pct":$pct'
+    '${date == null ? '' : ',"date":"$date"'}}}}',
   );
 
   /// Detail BBCA dari daftar yang menampilkan Rp 905, turun 15 (-1,63%).
@@ -224,6 +233,47 @@ void main() {
     expect(find.text('905'), findsOneWidget);
     expect(_change(t).change, -15);
     expect(find.text('Menyambung ulang…'), findsOneWidget);
+
+    await env.stop(t);
+  });
+
+  testWidgets('putus lama: "Menyambung ulang…" berganti data terakhir', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.accept();
+    env.tick(1010, 20, 2.02, date: '2026-12-08');
+    await _frames(t, const Duration(seconds: 1));
+
+    env.connect.last.serverClose();
+    await _frames(t, const Duration(seconds: 6));
+    expect(find.text('Menyambung ulang…'), findsOneWidget);
+    await _frames(t, const Duration(seconds: 25));
+    expect(find.text('Data terakhir Sel, 8 Des'), findsOneWidget);
+    expect(find.byIcon(Icons.sync_problem), findsOneWidget);
+    expect(find.text('1010'), findsOneWidget, reason: 'harganya tidak dikosongkan');
+
+    await env.stop(t);
+  });
+
+  testWidgets('label jam yang panjang tidak mempersempit nama perusahaan', (t) async {
+    final _Env env = _Env();
+    env.api.companyName = 'Bank Central Asia';
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.accept();
+    env.tick(1010, 20, 2.02); // belum ada label
+    await _frames(t, const Duration(seconds: 1));
+    final double width = t.getSize(find.text('Bank Central Asia')).width;
+
+    env.tick(1010, 20, 2.02, date: '2026-12-08');
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.serverClose();
+    await _frames(t, const Duration(seconds: 31));
+    expect(find.text('Data terakhir Sel, 8 Des'), findsOneWidget);
+    expect(t.getSize(find.text('Bank Central Asia')).width, width);
 
     await env.stop(t);
   });

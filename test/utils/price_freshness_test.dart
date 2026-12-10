@@ -49,6 +49,36 @@ void main() {
           'Menyambung ulang…');
     });
 
+    test('putus lama: jam data terakhir, atau tanggalnya kalau bukan data hari ini', () {
+      String? stale(PriceStamp? stamp, DateTime now) =>
+          label(stamp, now, status: LiveStatus.stale);
+      expect(stale(PriceStamp(date: tue9, asOf: wib(9, 10, 30)), wib(9, 10, 45)),
+          'Data terakhir pukul 10:30 WIB');
+      expect(stale(PriceStamp(date: tue9), wib(9, 10, 45)), 'Data terakhir hari ini');
+      expect(stale(PriceStamp(date: mon8, asOf: wib(8, 16, 10)), wib(9, 9, 5)),
+          'Data terakhir Sen, 8 Des');
+      expect(stale(null, wib(9, 10, 45)), isNull);
+    });
+
+    test('putus lama di luar jam bursa: jam sampai 23:59 WIB, sesudahnya tanggal', () {
+      final PriceStamp close = PriceStamp(date: tue9, asOf: wib(9, 17, 5));
+      String? stale(DateTime now) => label(close, now, status: LiveStatus.stale);
+      expect(stale(wib(9, 23, 59)), 'Data terakhir pukul 17:05 WIB');
+      expect(stale(wib(10, 0, 0)), 'Data terakhir Sel, 9 Des');
+    });
+
+    test('putus lama tanpa jam data (header detail saham): tetap menyambung ulang', () {
+      String? header(PriceStamp? stamp) => freshnessLabel(
+        status: LiveStatus.stale,
+        stamp: stamp,
+        nowUtc: wib(9, 10, 45),
+        priceShown: true,
+      );
+      expect(header(null), 'Menyambung ulang…');
+      expect(header(PriceStamp(date: tue9, asOf: wib(9, 10, 30))),
+          'Data terakhir pukul 10:30 WIB');
+    });
+
     test('status selain offline tidak mengubah teks', () {
       final PriceStamp stamp = PriceStamp(date: tue9, asOf: wib(9, 10, 30));
       for (final LiveStatus s in <LiveStatus>[

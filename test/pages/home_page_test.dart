@@ -19,6 +19,8 @@ Ohlc _bar(DateTime time) =>
 
 /// Backend palsu: IHSG menit 10 Des 2026 pukul 09:00-11:59 WIB, harian 4-10 Des 2026.
 class _FakeStocks implements StocksService {
+  List<StockListItem> watchlist = <StockListItem>[];
+
   @override
   Future<ChartPayload> getIhsgChartWithIndicators({
     String interval = '1d',
@@ -30,7 +32,8 @@ class _FakeStocks implements StocksService {
   );
 
   @override
-  Future<List<StockListItem>> list({String? filter, int limit = 10}) async => <StockListItem>[];
+  Future<List<StockListItem>> list({String? filter, int limit = 10}) async =>
+      filter == 'watchlist' ? watchlist : <StockListItem>[];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -83,6 +86,76 @@ void main() {
     final List<String> days = _axisLabels(t);
     expect(days.first, '04 Dec');
     expect(days, everyElement(matches(RegExp(r'^\d\d Dec$'))));
+
+    await t.pumpWidget(const SizedBox());
+    stocks.dispose();
+    await t.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('putus: "Menyambung ulang…", lalu data terakhir, di IHSG dan Watchlist', (t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.5;
+    addTearDown(t.view.reset);
+    await initializeDateFormatting('id_ID');
+    final FakeConnector connect = FakeConnector();
+    final StocksProvider stocks = StocksProvider(
+      _FakeStocks()
+        ..watchlist = <StockListItem>[
+          StockListItem(ticker: 'BBCA', companyName: 'Bank Central Asia', lastPrice: 6000),
+        ],
+      _NoAuth(),
+      openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
+    );
+    await t.pumpWidget(
+      ChangeNotifierProvider<StocksProvider>.value(
+        value: stocks,
+        child: MaterialApp(theme: AppTheme.light, home: const HomePage()),
+      ),
+    );
+    await _frames(t);
+
+    /// Koneksi yang masih dipegang app: tersambung, atau menunggu dijawab.
+    List<FakeWebSocket> open() =>
+        connect.sockets.where((FakeWebSocket s) => !s.closedByClient).toList();
+
+    void ticks() {
+      for (final FakeWebSocket s in open()) {
+        s.accept();
+        s.serverSend(
+          s.uri.path == '/ws/ihsg'
+              ? '{"type":"ihsg_tick","data":{"last":5288,"change_point":25,"change_pct":0.48,'
+                    '"data_date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}'
+              : '{"type":"tick","data":{"BBCA":{"last":6000,"change_point":125,"change_pct":2.13,'
+                    '"date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}}',
+        );
+      }
+    }
+
+    expect(open(), hasLength(2));
+    ticks();
+    await _frames(t);
+    expect(find.textContaining('data Sel, 8 Des'), findsNWidgets(2));
+    expect(find.byIcon(Icons.sync_problem), findsNothing);
+
+    for (final FakeWebSocket s in open()) {
+      s.serverClose();
+    }
+    await t.pump(const Duration(seconds: 6));
+    expect(find.text('Menyambung ulang…'), findsNWidgets(2));
+
+    await t.pump(const Duration(seconds: 25));
+    expect(find.text('Data terakhir Sel, 8 Des'), findsNWidgets(2));
+    expect(find.byIcon(Icons.sync_problem), findsNWidgets(2));
+    expect(find.text('Menyambung ulang…'), findsNothing);
+
+    // Tersambung lagi: kembali ke label biasa.
+    while (open().length < 2) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    ticks();
+    await _frames(t);
+    expect(find.textContaining('data Sel, 8 Des'), findsNWidgets(2));
+    expect(find.byIcon(Icons.sync_problem), findsNothing);
 
     await t.pumpWidget(const SizedBox());
     stocks.dispose();

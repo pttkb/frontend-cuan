@@ -1,6 +1,5 @@
 import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/price_change.dart';
-import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/core/api_error.dart';
@@ -329,7 +328,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                               changePct: pct,
                               logoUrl: widget.logoUrl,
                               freshness: FreshnessLabel(
-                                offline: p.liveStatus == LiveStatus.offline,
+                                offline: p.liveStatus.isOffline,
                                 compute: (DateTime now) => freshnessLabel(
                                   status: p.liveStatus,
                                   stamp: p.liveStamp,
@@ -590,7 +589,8 @@ class _StockHeader extends StatelessWidget {
   final double changePct;
   final String? logoUrl;
 
-  /// Label kesegaran harga di bawah angka perubahan.
+  /// Label kesegaran harga di bawah angka perubahan, di baris sendiri supaya label yang panjang
+  /// tidak memotong nama perusahaan.
   final Widget? freshness;
   const _StockHeader({
     required this.ticker,
@@ -609,7 +609,7 @@ class _StockHeader extends StatelessWidget {
 
     final hasLogo = logoUrl != null && logoUrl!.isNotEmpty;
 
-    return Row(
+    final Widget header = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         CircleAvatar(
@@ -678,10 +678,14 @@ class _StockHeader extends StatelessWidget {
               iconSize: 24,
               style: t.labelSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
-            ?freshness,
           ],
         ),
       ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [header, ?freshness],
     );
   }
 }

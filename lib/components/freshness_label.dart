@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-/// Label kecil "Diperbarui 10:30 WIB" / "Bursa tutup · …" / "Menyambung ulang…".
+/// Label kecil "Diperbarui 10:30 WIB" / "Bursa tutup · …" / "Menyambung ulang…" / "Data terakhir …".
+/// [offline] memberi ikon putus di depannya.
 ///
 /// Dihitung ulang tiap menit walau tidak ada pesan baru, supaya label berganti saat sesi bursa
 /// tutup atau hari berganti. [compute] menerima jam sekarang (UTC); null -> tidak tampil.

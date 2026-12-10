@@ -55,7 +55,8 @@ DateTime _wibDate(DateTime nowUtc) {
 /// Teks label kesegaran (desain 09). Null = tidak tampil. Tidak pernah "Live".
 ///
 /// [priceShown]: harga sudah tampil walau belum ada [stamp] (header detail saham memakai harga dari
-/// daftar sampai harga live datang), jadi saat offline tetap diberi keterangan.
+/// daftar sampai harga live datang), jadi saat offline tetap diberi keterangan. Jam harga itu tidak
+/// diketahui, jadi putus lama pun tetap "Menyambung ulang…".
 String? freshnessLabel({
   required LiveStatus status,
   required PriceStamp? stamp,
@@ -63,13 +64,22 @@ String? freshnessLabel({
   bool priceShown = false,
 }) {
   final DateTime? date = stamp?.date;
-  if (status == LiveStatus.offline && (priceShown || date != null)) return 'Menyambung ulang…';
-  if (stamp == null || date == null) return null;
+  if (stamp == null || date == null) {
+    return priceShown && status.isOffline ? 'Menyambung ulang…' : null;
+  }
+  if (status == LiveStatus.offline) return 'Menyambung ulang…';
+  final bool today = !date.isBefore(_wibDate(nowUtc));
+  final DateTime? asOf = stamp.asOf;
+  if (status == LiveStatus.stale) {
+    if (!today) return 'Data terakhir ${formatHariTanggal(date)}';
+    return asOf != null
+        ? 'Data terakhir pukul ${formatWibClock(asOf)}'
+        : 'Data terakhir hari ini';
+  }
   if (!isIdxSessionActive(nowUtc)) {
     return 'Bursa tutup · data ${formatHariTanggal(date)}';
   }
-  if (!date.isBefore(_wibDate(nowUtc))) {
-    final DateTime? asOf = stamp.asOf;
+  if (today) {
     return asOf != null ? 'Diperbarui ${formatWibClock(asOf)}' : 'Diperbarui hari ini';
   }
   return 'Belum ada data hari ini · data ${formatHariTanggal(date)}';

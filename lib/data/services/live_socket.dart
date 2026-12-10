@@ -11,8 +11,21 @@ import 'live_socket_connect_stub.dart'
     as platform;
 
 /// Status koneksi untuk provider dan label kesegaran harga.
-/// [offline] = tidak tersambung minimal [LiveSocket.offlineAfter] ("Menyambung ulang…").
-enum LiveStatus { connecting, connected, retrying, offline }
+enum LiveStatus {
+  connecting,
+  connected,
+  retrying,
+
+  /// Tidak tersambung minimal [LiveSocket.offlineAfter] ("Menyambung ulang…").
+  offline,
+
+  /// Tidak tersambung minimal [LiveSocket.staleAfter] ("Data terakhir pukul …"); app tetap
+  /// mencoba menyambung.
+  stale;
+
+  /// Putus cukup lama untuk diberitahukan ke user.
+  bool get isOffline => this == offline || this == stale;
+}
 
 typedef WebSocketConnector = WebSocketChannel Function(Uri uri);
 typedef LiveSocketFactory = LiveSocket Function(Uri uri);
@@ -38,6 +51,7 @@ class LiveSocket with WidgetsBindingObserver {
 
   static const List<int> backoffSeconds = <int>[1, 2, 4, 8, 16, 30];
   static const Duration offlineAfter = Duration(seconds: 5);
+  static const Duration staleAfter = Duration(seconds: 30);
   static const Duration connectTimeout = Duration(seconds: 10);
 
   final Uri uri;
@@ -120,7 +134,7 @@ class LiveSocket with WidgetsBindingObserver {
   void _onLost(int gen) {
     if (gen != _generation || _closed || _paused) return;
     _teardown();
-    if (_status.value != LiveStatus.offline) _status.value = LiveStatus.retrying;
+    if (!_status.value.isOffline) _status.value = LiveStatus.retrying;
     _startOfflineTimer();
     final int delay =
         backoffSeconds[_attempt.clamp(0, backoffSeconds.length - 1)];
@@ -128,13 +142,16 @@ class LiveSocket with WidgetsBindingObserver {
     _retryTimer = Timer(Duration(seconds: delay), _open);
   }
 
+  /// Satu hitungan sejak putus ([offlineAfter], lalu [staleAfter]); percobaan menyambung yang
+  /// gagal tidak mengulangnya. Dikosongkan saat tersambung atau app ke background.
   void _startOfflineTimer() {
-    if (_offlineTimer?.isActive ?? false) return;
-    if (_status.value == LiveStatus.connected && _channel != null) return;
+    if (_offlineTimer != null) return;
     _offlineTimer = Timer(offlineAfter, () {
-      if (_status.value != LiveStatus.connected) {
-        _status.value = LiveStatus.offline;
-      }
+      _status.value = LiveStatus.offline;
+      _offlineTimer = Timer(
+        staleAfter - offlineAfter,
+        () => _status.value = LiveStatus.stale,
+      );
     });
   }
 

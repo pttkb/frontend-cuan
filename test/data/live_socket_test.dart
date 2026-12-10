@@ -185,6 +185,85 @@ void main() {
     socket.close();
   });
 
+  group('putus lama (30 detik) -> stale', () {
+    /// [seconds] detik tanpa sambungan: setiap percobaan langsung ditolak.
+    Future<void> refuse(WidgetTester tester, FakeConnector connect, int seconds) async {
+      for (int i = 0; i < seconds; i++) {
+        connect.last.failConnect();
+        await wait(tester, 1);
+      }
+    }
+
+    testWidgets('bertahan sampai tersambung, lalu putus berikutnya dihitung dari awal',
+        (WidgetTester tester) async {
+      final FakeConnector connect = FakeConnector();
+      final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+      final List<LiveStatus> seen = <LiveStatus>[];
+      socket.status.addListener(() => seen.add(socket.status.value));
+
+      for (int outage = 0; outage < 2; outage++) {
+        connect.last.accept();
+        await tester.pump();
+        expect(socket.status.value, LiveStatus.connected);
+        seen.clear();
+
+        connect.last.serverClose();
+        await tester.pump();
+        await refuse(tester, connect, 29);
+        expect(seen, <LiveStatus>[LiveStatus.retrying, LiveStatus.offline]);
+        await refuse(tester, connect, 1);
+        expect(socket.status.value, LiveStatus.stale);
+        await refuse(tester, connect, 90);
+        expect(seen, <LiveStatus>[LiveStatus.retrying, LiveStatus.offline, LiveStatus.stale],
+            reason: 'percobaan yang gagal tidak mengubah status lagi');
+
+        final int tried = connect.sockets.length;
+        while (connect.sockets.length == tried) {
+          await wait(tester, 1);
+        }
+      }
+      socket.close();
+    });
+
+    testWidgets('tidak pernah tersambung', (WidgetTester tester) async {
+      final FakeConnector connect = FakeConnector();
+      final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+      await wait(tester, 29); // percobaan menggantung, bukan ditolak
+      expect(socket.status.value, LiveStatus.offline);
+      await wait(tester, 1);
+      expect(socket.status.value, LiveStatus.stale);
+      socket.close();
+    });
+
+    testWidgets('app di background tidak dihitung; kembali = dihitung dari awal',
+        (WidgetTester tester) async {
+      final FakeConnector connect = FakeConnector();
+      final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+      await refuse(tester, connect, 20);
+      expect(socket.status.value, LiveStatus.offline);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await wait(tester, 120);
+      expect(socket.status.value, LiveStatus.offline);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await refuse(tester, connect, 29);
+      expect(socket.status.value, LiveStatus.offline);
+      await refuse(tester, connect, 1);
+      expect(socket.status.value, LiveStatus.stale);
+      socket.close();
+    });
+  });
+
+  test('isOffline: putus yang sudah perlu diberitahukan ke user', () {
+    expect(LiveStatus.values.where((LiveStatus s) => s.isOffline),
+        <LiveStatus>[LiveStatus.offline, LiveStatus.stale]);
+  });
+
   testWidgets('background menutup koneksi; kembali langsung menyambung',
       (WidgetTester tester) async {
     final FakeConnector connect = FakeConnector();

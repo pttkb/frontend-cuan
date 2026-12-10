@@ -5,7 +5,6 @@ import 'dart:ui' show FontFeature;
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/watchlist_empty_state.dart';
-import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
@@ -507,7 +506,7 @@ class _HomePageState extends State<HomePage>
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: FreshnessLabel(
-                                    offline: p.ihsgStatus == LiveStatus.offline,
+                                    offline: p.ihsgStatus.isOffline,
                                     compute: (DateTime now) => freshnessLabel(
                                       status: p.ihsgStatus,
                                       stamp: p.ihsgStamp,
@@ -652,7 +651,7 @@ class _HomePageState extends State<HomePage>
                       p.watchlistStampNow(DateTime.now().toUtc()) == null
                       ? null
                       : FreshnessLabel(
-                          offline: p.watchStatus == LiveStatus.offline,
+                          offline: p.watchStatus.isOffline,
                           compute: (DateTime now) => freshnessLabel(
                             status: p.watchStatus,
                             stamp: p.watchlistStampNow(now),
