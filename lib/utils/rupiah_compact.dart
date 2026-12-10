@@ -2,7 +2,8 @@
 ///
 /// Satuan: Rb (ribu), Jt (juta), M (miliar), T (triliun). Pemisah desimal koma (format Indonesia).
 /// [withSign] menambah "+" untuk nilai positif; nilai negatif selalu diawali "-".
-String formatRupiahCompact(num? value, {bool withSign = false}) {
+/// [decimals] jumlah angka di belakang koma (bawaan 1; Foreign Flow memakai 2: "Rp 224,09 M").
+String formatRupiahCompact(num? value, {bool withSign = false, int decimals = 1}) {
   if (value == null) return '-';
   final neg = value < 0;
   final abs = value.abs().toDouble();
@@ -20,11 +21,11 @@ String formatRupiahCompact(num? value, {bool withSign = false}) {
     if (abs < div) continue;
     var scaled = abs / div;
     // 999,96 M dibulatkan ke 1 desimal = 1000,0 -> naikkan ke satuan di atasnya (1,0 T)
-    if (double.parse(scaled.toStringAsFixed(1)) >= 1000 && i > 0) {
+    if (double.parse(scaled.toStringAsFixed(decimals)) >= 1000 && i > 0) {
       scaled = abs / units[i - 1].$1;
-      body = 'Rp ${_dec(scaled)} ${units[i - 1].$2}';
+      body = 'Rp ${_dec(scaled, decimals)} ${units[i - 1].$2}';
     } else {
-      body = 'Rp ${_dec(scaled)} $label';
+      body = 'Rp ${_dec(scaled, decimals)} $label';
     }
     break;
   }
@@ -35,9 +36,11 @@ String formatRupiahCompact(num? value, {bool withSign = false}) {
   return body;
 }
 
-/// Satu desimal, tanpa ",0" di ujung; koma sebagai pemisah desimal.
-String _dec(double v) {
-  final s = v.toStringAsFixed(1);
-  final trimmed = s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+/// [decimals] angka di belakang koma, koma sebagai pemisah desimal. Desimal dibuang hanya kalau semuanya
+/// nol: "3,00" -> "3", tapi "230,10" tetap.
+String _dec(double v, int decimals) {
+  final s = v.toStringAsFixed(decimals);
+  final zeros = '.${'0' * decimals}';
+  final trimmed = s.endsWith(zeros) ? s.substring(0, s.length - zeros.length) : s;
   return trimmed.replaceFirst('.', ',');
 }

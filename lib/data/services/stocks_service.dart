@@ -4,6 +4,7 @@ import 'package:cuan_app/data/core/auth_interceptor.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
 import 'package:cuan_app/data/model/dividend_item.dart';
+import 'package:cuan_app/data/model/foreign_flow.dart';
 import 'package:cuan_app/data/model/key_stats_latest.dart';
 import 'package:cuan_app/data/model/ratio_item.dart';
 import 'package:cuan_app/data/model/stock_detail.dart';
@@ -202,6 +203,22 @@ class StocksService {
     final rawData = _extractData(res);
     final data = (rawData as List? ?? const []);
     return data.map((e) => BrokerSummaryRow.fromJson(e)).toList();
+  }
+
+  /// Seri net asing harian satu saham (sampai setahun ke belakang). Galat dio (429, 5xx) diteruskan,
+  /// bukan dijadikan seri kosong: halaman menampilkan pesannya dan "Coba lagi".
+  Future<ForeignFlowSeries> fetchForeignFlow(String ticker) async {
+    final res = await _dio.get<Map<String, dynamic>>('/stocks/$ticker/foreign-flow');
+    return ForeignFlowSeries.fromJson(res.data!);
+  }
+
+  /// Rincian asing satu hari bursa. Galat dio diteruskan seperti [fetchForeignFlow].
+  Future<ForeignFlowDay> fetchForeignFlowDay(String ticker, DateTime date) async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      '/stocks/$ticker/foreign-flow/day',
+      queryParameters: <String, dynamic>{'date': DateFormat('yyyy-MM-dd').format(date)},
+    );
+    return ForeignFlowDay.fromJson(res.data!);
   }
 
   Future<List<Map<String, dynamic>>> listBrokers({

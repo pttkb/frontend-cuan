@@ -1,0 +1,99 @@
+import 'package:cuan_app/utils/price_freshness.dart';
+
+/// Hari bursa dari "YYYY-MM-DD" -> DateTime(y, m, d) apa adanya.
+///
+/// Sengaja tanpa toLocal/toUtc: tanggal bursa bukan sebuah saat, jadi tidak boleh bergeser karena zona
+/// waktu HP. Teks berakhiran `Z` pun dibaca angka tanggalnya saja.
+DateTime _tradingDay(Object? value) {
+  final DateTime d = DateTime.parse(value.toString());
+  return DateTime(d.year, d.month, d.day);
+}
+
+double? _double(Object? value) => value is num ? value.toDouble() : null;
+
+/// Net asing satu hari bursa (rupiah, pasar reguler) dan harga penutupan hari itu kalau ada.
+class ForeignFlowRow {
+  final DateTime date;
+  final double net;
+  final double? close;
+
+  const ForeignFlowRow({required this.date, required this.net, this.close});
+
+  factory ForeignFlowRow.fromJson(Map<String, dynamic> json) => ForeignFlowRow(
+    date: _tradingDay(json['date']),
+    net: (json['net'] as num).toDouble(),
+    close: _double(json['close']),
+  );
+}
+
+/// Seri net asing satu saham, urut tanggal menaik (jaminan backend).
+class ForeignFlowSeries {
+  final String ticker;
+
+  /// Hari bursa terakhir yang angkanya sudah final (titik cek 19:00 WIB).
+  final DateTime lastDay;
+
+  /// Jam backend menarik seri ini dari Invezgo (UTC). Null kalau tidak bisa dipastikan.
+  final DateTime? asOf;
+  final List<ForeignFlowRow> rows;
+
+  const ForeignFlowSeries({
+    required this.ticker,
+    required this.lastDay,
+    this.asOf,
+    required this.rows,
+  });
+
+  factory ForeignFlowSeries.fromJson(Map<String, dynamic> json) => ForeignFlowSeries(
+    ticker: json['ticker'] as String,
+    lastDay: _tradingDay(json['last_day']),
+    asOf: parseDataAsOf(json['as_of']),
+    rows: <ForeignFlowRow>[
+      for (final dynamic row in json['rows'] as List<dynamic>)
+        ForeignFlowRow.fromJson(row as Map<String, dynamic>),
+    ],
+  );
+}
+
+/// Rincian asing satu hari bursa. Angka yang tidak ada datanya null, bukan nol.
+class ForeignFlowDay {
+  final DateTime date;
+  final double? foreignBuy;
+  final double? foreignSell;
+  final double? net;
+  final double? foreignPct;
+  final double? domesticPct;
+  final double? netLot;
+  final int? netFreq;
+  final double? avgBuy;
+  final double? avgSell;
+
+  const ForeignFlowDay({
+    required this.date,
+    this.foreignBuy,
+    this.foreignSell,
+    this.net,
+    this.foreignPct,
+    this.domesticPct,
+    this.netLot,
+    this.netFreq,
+    this.avgBuy,
+    this.avgSell,
+  });
+
+  /// False = tanggal itu tidak punya rincian (mis. tidak ada transaksi asing).
+  bool get hasDetail => foreignBuy != null && foreignSell != null;
+
+  factory ForeignFlowDay.fromJson(Map<String, dynamic> json) => ForeignFlowDay(
+    date: _tradingDay(json['date']),
+    foreignBuy: _double(json['foreign_buy']),
+    foreignSell: _double(json['foreign_sell']),
+    net: _double(json['net']),
+    foreignPct: _double(json['foreign_pct']),
+    domesticPct: _double(json['domestic_pct']),
+    netLot: _double(json['net_lot']),
+    netFreq: (json['net_freq'] as num?)?.toInt(),
+    avgBuy: _double(json['avg_buy']),
+    avgSell: _double(json['avg_sell']),
+  );
+}
