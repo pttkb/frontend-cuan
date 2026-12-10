@@ -40,8 +40,9 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
     final Color grid = cs.outline.withValues(alpha: .15);
     final Color priceColor = cs.onSurface.withValues(alpha: .8);
     final TextStyle axisStyle = TextStyle(fontSize: 10, color: cs.onSurfaceVariant);
-    // Saham tanpa candle harian di DB: garis harga tidak tergambar, sumbunya ikut disembunyikan.
-    final bool hasPrice = points.any((ForeignFlowPoint p) => p.close != null);
+    final ForeignFlowScale netScale = foreignFlowNetScale(points);
+    // Null = saham tanpa candle harian di DB: garis harga tidak tergambar, sumbunya disembunyikan.
+    final ForeignFlowScale? priceScale = foreignFlowPriceScale(points);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -69,6 +70,9 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
                 labelStyle: axisStyle,
               ),
               primaryYAxis: NumericAxis(
+                minimum: netScale.min,
+                maximum: netScale.max,
+                interval: netScale.interval,
                 axisLine: const AxisLine(width: 0),
                 majorTickLines: const MajorTickLines(width: 0),
                 majorGridLines: MajorGridLines(color: grid, width: 1),
@@ -80,7 +84,10 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
                 NumericAxis(
                   name: 'price',
                   opposedPosition: true,
-                  isVisible: hasPrice,
+                  isVisible: priceScale != null,
+                  minimum: priceScale?.min,
+                  maximum: priceScale?.max,
+                  interval: priceScale?.interval,
                   axisLine: const AxisLine(width: 0),
                   majorTickLines: const MajorTickLines(width: 0),
                   majorGridLines: const MajorGridLines(width: 0),

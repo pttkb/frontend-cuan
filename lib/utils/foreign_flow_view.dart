@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cuan_app/data/model/foreign_flow.dart';
 
 /// Pilihan rentang di halaman Foreign Flow.
@@ -57,4 +59,39 @@ List<ForeignFlowPoint> foreignFlowView(
     points.add(ForeignFlowPoint(date: row.date, net: row.net, flow: flow, close: row.close));
   }
   return points;
+}
+
+/// Batas sumbu grafik dengan lima label berjarak sama: di [min], di [max], dan tiga di antaranya.
+typedef ForeignFlowScale = ({double min, double max, double interval});
+
+ForeignFlowScale _scale(double low, double high) {
+  final double step = (high - low) / 4;
+  // Dijumlah bertahap seperti Syncfusion menaruh label: memakai [high] langsung bisa membuat label
+  // teratas hilang karena selisih pembulatan.
+  return (min: low, max: low + step + step + step + step, interval: step);
+}
+
+/// Sumbu harga: harga terendah sampai tertinggi di [points], ditambah 10% di tiap ujung (sama dengan
+/// Stockbit). Mulai dari nol membuat garisnya hampir rata. Null kalau tidak ada harga sama sekali.
+ForeignFlowScale? foreignFlowPriceScale(List<ForeignFlowPoint> points) {
+  final List<double> closes = <double>[for (final ForeignFlowPoint p in points) ?p.close];
+  if (closes.isEmpty) return null;
+  double low = closes.reduce(math.min);
+  double high = closes.reduce(math.max);
+  // Jarak antarlabel paling sedikit Rp1, supaya label yang dibulatkan tidak kembar.
+  final double pad = math.max((high - low) * .1, (4 - (high - low)) / 2);
+  low -= pad;
+  high += pad;
+  final double below = math.max(0, -low); // harga tidak pernah di bawah nol
+  return _scale(low + below, high + below);
+}
+
+/// Sumbu net: nol tepat di tengah, batasnya nilai terbesar ditambah 10% (sama dengan Stockbit).
+ForeignFlowScale foreignFlowNetScale(List<ForeignFlowPoint> points) {
+  double peak = 0;
+  for (final ForeignFlowPoint p in points) {
+    peak = math.max(peak, p.net.abs());
+  }
+  final double bound = peak == 0 ? 4 : peak * 1.1;
+  return _scale(-bound, bound);
 }

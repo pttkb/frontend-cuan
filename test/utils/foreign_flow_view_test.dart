@@ -133,4 +133,63 @@ void main() {
     );
     expect(points.map((ForeignFlowPoint p) => p.close), <double?>[null, 6025]);
   });
+
+  group('skala sumbu grafik (sama dengan Stockbit)', () {
+    List<ForeignFlowPoint> points(List<double?> closes, {List<double>? nets}) => <ForeignFlowPoint>[
+      for (final (int i, double? close) in closes.indexed)
+        ForeignFlowPoint(date: DateTime(2026, 11, 2 + i), net: nets?[i] ?? 0, flow: 0, close: close),
+    ];
+
+    /// Label yang ditulis Syncfusion: dari min, ditambah interval terus selama belum melewati max.
+    List<double> labels(ForeignFlowScale scale) => <double>[
+      for (double v = scale.min; v <= scale.max && scale.interval > 0; v += scale.interval) v,
+    ];
+
+    List<int> rounded(ForeignFlowScale? scale) => <int>[for (final double v in labels(scale!)) v.round()];
+
+    test('harga: terendah sampai tertinggi ditambah 10% di tiap ujung, bukan dari nol', () {
+      // GIAA 10 Nov - 10 Des 2026: 40-51 -> label Stockbit 39, 42, 46, 49, 52.
+      expect(rounded(foreignFlowPriceScale(points(<double?>[40, 51, 45]))), <int>[39, 42, 46, 49, 52]);
+      // GIAA 10 Sep - 10 Des 2026: 38-66 -> label Stockbit 35, 44, 52, 60, 69.
+      expect(rounded(foreignFlowPriceScale(points(<double?>[66, 38, 45]))), <int>[35, 44, 52, 60, 69]);
+    });
+
+    test('harga: hari tanpa harga penutupan dilewati, tanpa harga sama sekali null', () {
+      expect(rounded(foreignFlowPriceScale(points(<double?>[null, 40, null, 51]))), <int>[39, 42, 46, 49, 52]);
+      expect(foreignFlowPriceScale(points(<double?>[null, null])), isNull);
+      expect(foreignFlowPriceScale(const <ForeignFlowPoint>[]), isNull);
+    });
+
+    test('harga yang nyaris tidak bergerak: label tidak kembar dan tidak di bawah nol', () {
+      expect(rounded(foreignFlowPriceScale(points(<double?>[50, 50]))), <int>[48, 49, 50, 51, 52]);
+      expect(rounded(foreignFlowPriceScale(points(<double?>[50, 51]))).toSet(), hasLength(5));
+      expect(rounded(foreignFlowPriceScale(points(<double?>[1, 1]))), <int>[0, 1, 2, 3, 4]);
+    });
+
+    test('net: nol tepat di tengah, batasnya nilai terbesar ditambah 10%', () {
+      final ForeignFlowScale scale = foreignFlowNetScale(
+        points(<double?>[40, 51, 45], nets: <double>[20e6, -450e6, 30e6]),
+      );
+      expect(labels(scale), hasLength(5));
+      expect(labels(scale)[2], 0);
+      expect(scale.max, closeTo(495e6, 1));
+      expect(scale.min, -scale.max);
+    });
+
+    test('net: semua nol tetap punya rentang', () {
+      final ForeignFlowScale scale = foreignFlowNetScale(points(<double?>[40], nets: <double>[0]));
+      expect(scale.max, greaterThan(scale.min));
+    });
+
+    test('lima label untuk angka apa pun: yang teratas tidak hilang karena pembulatan', () {
+      for (int low = 50; low < 400; low += 7) {
+        for (int high = low + 1; high < low + 300; high += 3) {
+          final ForeignFlowScale price = foreignFlowPriceScale(
+            points(<double?>[low.toDouble(), high.toDouble()]),
+          )!;
+          expect(labels(price), hasLength(5), reason: '$low-$high');
+        }
+      }
+    });
+  });
 }

@@ -1048,6 +1048,10 @@ void main() {
         ),
     ];
 
+    /// Di atas garis nol (tengah grafik), jadi kena batang tengah yang nilainya positif.
+    Offset onBar(WidgetTester t) =>
+        t.getCenter(find.byType(SfCartesianChart)) - const Offset(0, 50);
+
     Future<List<DateTime>> show(WidgetTester t, List<ForeignFlowPoint> data) async {
       await t.binding.setSurfaceSize(const Size(600, 500));
       addTearDown(() => t.binding.setSurfaceSize(null));
@@ -1068,6 +1072,25 @@ void main() {
       for (final String text in <String>['Harga', 'Net F Buy', 'Net F Sell']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('sumbu harga mengikuti harga, bukan dari nol; net berpusat di nol', (
+      WidgetTester t,
+    ) async {
+      NumericAxis net() =>
+          t.widget<SfCartesianChart>(find.byType(SfCartesianChart)).primaryYAxis as NumericAxis;
+      NumericAxis price() =>
+          t.widget<SfCartesianChart>(find.byType(SfCartesianChart)).axes.single as NumericAxis;
+
+      await show(t, points(<double>[-100, 300, -100])); // harga 6000-6002
+      expect((price().minimum, price().maximum, price().interval), (5999, 6003, 1));
+      expect(net().maximum, closeTo(330, .01));
+      expect(net().minimum, -net().maximum!);
+      expect(net().interval, net().maximum! / 2);
+
+      await show(t, points(<double>[-100, 300, -100], withClose: false));
+      expect((price().isVisible, price().minimum, price().maximum), (false, null, null));
       expect(t.takeException(), isNull);
     });
 
@@ -1101,7 +1124,7 @@ void main() {
       final List<DateTime> selected = await show(t, points(<double>[-100, 300, -100]));
 
       // Batang tengah (positif) memenuhi bagian tengah area grafik.
-      await t.tapAt(t.getCenter(find.byType(SfCartesianChart)));
+      await t.tapAt(onBar(t));
       await t.pumpAndSettle();
 
       expect(selected, <DateTime>[DateTime(2026, 12, 8)]);
@@ -1133,7 +1156,7 @@ void main() {
       );
       await t.pumpAndSettle();
 
-      TestGesture finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      TestGesture finger = await t.startGesture(onBar(t));
       for (int i = 0; i < 8; i++) {
         await finger.moveBy(const Offset(0, -20));
         await t.pump(const Duration(milliseconds: 16));
@@ -1145,7 +1168,7 @@ void main() {
       expect(selected, isEmpty); // tiap tanggal yang terpilih berarti 1-2 hit Invezgo
 
       // Jari yang bergeser sedikit tetap dihitung ketukan.
-      finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      finger = await t.startGesture(onBar(t));
       await finger.moveBy(const Offset(0, -4));
       await t.pump(const Duration(milliseconds: 16));
       await finger.up();
