@@ -67,6 +67,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
       context.read<StockDetailProvider>().startLive(
         wsBaseUrl: wsBaseUrl,
         symbol: widget.ticker,
+        owner: this,
       );
       context.read<StocksProvider>().fetchWatchlist();
     });
@@ -74,7 +75,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
   @override
   void dispose() {
-    _detailProvider.stopLive();
+    _detailProvider.stopLive(owner: this);
     super.dispose();
   }
 
@@ -384,6 +385,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                   context.read<StockDetailProvider>().startLive(
                                     wsBaseUrl: 'ws://10.0.2.2:8000',
                                     symbol: widget.ticker,
+                                    owner: this,
                                   );
                                 }
                               }
