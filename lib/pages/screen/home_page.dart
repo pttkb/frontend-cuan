@@ -1240,22 +1240,12 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
     });
   }
 
-  DateTimeIntervalType _intervalTypeFor(List<Ohlc> candles) {
-    if (candles.length < 2) return DateTimeIntervalType.days;
-    final diff = candles.last.time.difference(candles.first.time).inDays.abs();
-
-    if (diff > 90) return DateTimeIntervalType.months;
-    if (diff >= 2) return DateTimeIntervalType.days;
-    return DateTimeIntervalType.days;
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final candles = widget.candles;
     final last = candles.isNotEmpty ? candles.last : null;
     final cur = _selected ?? last;
-    final xType = _intervalTypeFor(candles);
 
     final chartColor = widget.isUp ? widget.upColor : widget.downColor;
 
@@ -1405,9 +1395,7 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                   // ... (kodingan X Axis lu biarkan sama persis) ...
                   majorGridLines: const MajorGridLines(width: 0),
                   axisLine: const AxisLine(width: 0),
-                  dateFormat: xType == DateTimeIntervalType.hours
-                      ? DateFormat.Hm()
-                      : DateFormat('dd MMM'),
+                  dateFormat: is1D ? DateFormat.Hm() : DateFormat('dd MMM'),
                   labelStyle: const TextStyle(fontSize: 10),
                   interactiveTooltip: InteractiveTooltip(
                     enable: true,
@@ -1417,9 +1405,7 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
                     ),
-                    format: xType == DateTimeIntervalType.hours
-                        ? 'HH:mm'
-                        : 'dd MMM',
+                    format: is1D ? 'HH:mm' : 'dd MMM',
                   ),
                 ),
 
@@ -1463,7 +1449,7 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                       enableTooltip: true,
                       name: 'IHSG',
                       dataSource: validCandles,
-                      xValueMapper: (d, _) => d.time,
+                      xValueMapper: (d, _) => _axisTime(d.time),
                       lowValueMapper: (d, _) => d.low,
                       highValueMapper: (d, _) => d.high,
                       openValueMapper: (d, _) => d.open,
@@ -1478,7 +1464,7 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                       enableTooltip: true,
                       name: 'IHSG',
                       dataSource: validCandles,
-                      xValueMapper: (d, _) => d.time,
+                      xValueMapper: (d, _) => _axisTime(d.time),
                       yValueMapper: (d, _) => d.close,
                       borderColor: chartColor,
                       borderWidth: 2.5,
@@ -1648,4 +1634,10 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
   }
 
   DateTime _toWib(DateTime t) => t.toUtc().add(const Duration(hours: 7));
+
+  /// Waktu WIB candle sebagai waktu lokal HP: label sumbu ditulis Syncfusion dalam zona waktu HP.
+  DateTime _axisTime(DateTime t) {
+    final DateTime wib = _toWib(t);
+    return DateTime(wib.year, wib.month, wib.day, wib.hour, wib.minute);
+  }
 }
