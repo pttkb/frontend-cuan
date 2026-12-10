@@ -80,6 +80,10 @@ void main() {
   late _FakeStocks api;
   late StockDetailProvider p;
 
+  // Dua halaman detail yang memakai provider ini.
+  final Object page = Object();
+  final Object other = Object();
+
   setUp(() {
     connect = FakeConnector();
     api = _FakeStocks();
@@ -93,7 +97,7 @@ void main() {
 
   test('tick saham aktif -> harga, cap, status; candle 1D hari ini ikut harga', () async {
     await p.loadAll('BBCA', candleInterval: '1d');
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
     expect(connect.last.uri.queryParameters['symbols'], 'BBCA');
     connect.last.accept();
     await pumpEventQueue();
@@ -119,7 +123,7 @@ void main() {
 
   test('tanggal tick beda dengan candle terakhir -> chart tidak diubah', () async {
     await p.loadAll('BBCA', candleInterval: '1d');
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
     connect.last.accept();
     connect.last.serverSend(tick('BBCA', 1010, '2025-12-10', null));
     await pumpEventQueue();
@@ -129,7 +133,7 @@ void main() {
 
   test('candle 1m: tick tanpa as_of tidak menambal bar menit', () async {
     await p.loadAll('BBCA', candleInterval: '1m');
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
     connect.last.accept();
     connect.last.serverSend(tick('BBCA', 1010, '2025-12-09', null));
     await pumpEventQueue();
@@ -138,7 +142,7 @@ void main() {
 
   group('candle 15m yang ditarik backend pukul 10:20', () {
     Future<double?> closeAfterTick(String asOf) async {
-      p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+      p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
       connect.last.accept();
       connect.last.serverSend(tick('BBCA', 1010, '2025-12-09', '2025-12-09T$asOf:00+07:00'));
       await pumpEventQueue();
@@ -204,7 +208,7 @@ void main() {
   /// BBCA dibuka dan menerima harga 1010.
   Future<FakeWebSocket> openBbcaWithPrice() async {
     await p.loadAll('BBCA', candleInterval: '1d');
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
     final FakeWebSocket socket = connect.last;
     socket.accept();
     socket.serverSend(tick('BBCA', 1010, '2025-12-09', '2025-12-09T10:00:00+07:00'));
@@ -216,9 +220,9 @@ void main() {
 
   test('buka ulang saham yang sama: harga lama dibuang sampai harga baru datang', () async {
     await openBbcaWithPrice();
-    p.stopLive(symbol: 'BBCA');
+    p.stopLive(owner: page);
 
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
     expect(connect.sockets.length, 2);
     expect(p.liveLast, isNull);
     expect(p.liveStamp, isNull);
@@ -232,7 +236,7 @@ void main() {
 
   test('halaman dibuka ulang: harga kunjungan lama hilang sejak awal, isi lain tetap', () async {
     await openBbcaWithPrice();
-    p.stopLive(symbol: 'BBCA');
+    p.stopLive(owner: page);
 
     p.beginVisit('BBCA');
     expect(p.liveLast, isNull);
@@ -250,11 +254,21 @@ void main() {
   test('saham yang sama selagi koneksinya terbuka: koneksi dan harga dipakai bersama', () async {
     await openBbcaWithPrice();
     p.beginVisit('bbca');
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: page);
     expect(connect.sockets.length, 1);
     expect(p.liveLast, 1010);
     expect(p.liveStamp, isNotNull);
     expect(p.detail!.lastPrice, 1010);
+  });
+
+  test('halaman kedua saham yang sama: koneksi baru ditutup saat halaman kedua ditutup', () async {
+    final FakeWebSocket socket = await openBbcaWithPrice();
+    p.beginVisit('BBCA');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA', owner: other);
+    p.stopLive(owner: page);
+    expect(socket.closedByClient, isFalse);
+    p.stopLive(owner: other);
+    expect(socket.closedByClient, isTrue);
   });
 
   test('saham lain dibuka selagi koneksi saham pertama terbuka: harga lama hilang', () async {
@@ -266,7 +280,7 @@ void main() {
 
   test('pindah saham lewat startLive saja: harga saham lama dibuang', () async {
     await openBbcaWithPrice();
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'TLKM');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'TLKM', owner: other);
     expect(p.liveLast, isNull);
     expect(p.liveStamp, isNull);
   });
@@ -275,7 +289,7 @@ void main() {
     final FakeWebSocket a = await openBbcaWithPrice();
 
     await p.loadAll('TLKM', candleInterval: '1d');
-    p.startLive(wsBaseUrl: 'ws://x', symbol: 'TLKM');
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'TLKM', owner: other);
     final FakeWebSocket b = connect.last;
     expect(a.closedByClient, isTrue);
     expect(p.liveStatus, LiveStatus.connecting);
@@ -288,7 +302,7 @@ void main() {
     expect(p.liveStatus, LiveStatus.connecting);
 
     // Halaman A dibuang setelah halaman B membuka koneksinya: koneksi B tetap
-    p.stopLive(symbol: 'BBCA');
+    p.stopLive(owner: page);
     expect(b.closedByClient, isFalse);
     b.accept();
     b.serverSend(tick('TLKM', 3000, '2025-12-09', null));

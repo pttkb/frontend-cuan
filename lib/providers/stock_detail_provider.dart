@@ -229,6 +229,9 @@ class StockDetailProvider extends ChangeNotifier {
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   String? _wsSymbol;
 
+  /// Halaman yang terakhir memanggil [startLive]; hanya dia yang boleh menutup koneksinya.
+  Object? _liveOwner;
+
   double? liveLast;
   double? liveChangePoint;
   double? liveChangePct;
@@ -289,14 +292,20 @@ class StockDetailProvider extends ChangeNotifier {
     detail = detail?.withoutLastPrice();
   }
 
-  void startLive({required String wsBaseUrl, required String symbol}) {
+  /// Buka harga live [symbol] untuk halaman [owner], yang sejak itu memegang koneksinya.
+  void startLive({
+    required String wsBaseUrl,
+    required String symbol,
+    required Object owner,
+  }) {
     final sym = symbol.trim().toUpperCase();
     if (sym.isEmpty) return;
+    _liveOwner = owner;
 
     // Jangan dobel koneksi kalau masih symbol yang sama
     if (_socket != null && _wsSymbol == sym) return;
 
-    stopLive(); // tutup koneksi lama bila ada
+    _closeLive(); // tutup koneksi lama bila ada
     _resetLive(); // harga dari koneksi lama sudah usang, juga untuk saham yang sama
 
     _wsSymbol = sym;
@@ -334,11 +343,15 @@ class StockDetailProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Tutup koneksi live. Kalau [symbol] diisi, hanya ditutup bila koneksi yang
-  /// sedang jalan memang milik simbol itu: halaman detail lama bisa di-dispose
-  /// setelah halaman detail baru sudah membuka koneksinya sendiri.
-  void stopLive({String? symbol}) {
-    if (symbol != null && !_sameTicker(symbol.trim(), _wsSymbol)) return;
+  /// Halaman [owner] ditutup: koneksinya ikut ditutup, kecuali sudah dipegang halaman lain. Halaman
+  /// detail lama baru dibuang sesudah halaman detail baru (bisa saham yang sama) memanggil [startLive].
+  void stopLive({required Object owner}) {
+    if (!identical(owner, _liveOwner)) return;
+    _liveOwner = null;
+    _closeLive();
+  }
+
+  void _closeLive() {
     final LiveSocket? socket = _socket;
     _socket = null;
     _wsSymbol = null;
@@ -352,7 +365,7 @@ class StockDetailProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    stopLive();
+    _closeLive();
     super.dispose();
   }
 }

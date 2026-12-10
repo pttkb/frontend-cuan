@@ -8,6 +8,7 @@ import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
+import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
@@ -113,18 +114,18 @@ class _Env {
     '{"type":"tick","data":{"BBCA":{"last":$last,"change_point":$change,"change_pct":$pct}}}',
   );
 
-  /// Buka detail BBCA dari daftar yang menampilkan Rp 905, turun 15 (-1,63%).
-  void push() => nav.currentState!.push(
-    MaterialPageRoute<void>(
-      builder: (_) => const StockDetailPage(
-        ticker: 'BBCA',
-        company: 'Bank Central Asia',
-        price: 905,
-        change: -15,
-        changePct: -1.63,
-      ),
+  /// Detail BBCA dari daftar yang menampilkan Rp 905, turun 15 (-1,63%).
+  Route<void> bbca() => MaterialPageRoute<void>(
+    builder: (_) => const StockDetailPage(
+      ticker: 'BBCA',
+      company: 'Bank Central Asia',
+      price: 905,
+      change: -15,
+      changePct: -1.63,
     ),
   );
+
+  void push() => nav.currentState!.push(bbca());
 
   /// Kunjungan pertama: tersambung, harga live Rp 1.010, lalu kembali ke daftar.
   Future<void> firstVisit(WidgetTester t) async {
@@ -223,6 +224,31 @@ void main() {
     expect(find.text('905'), findsOneWidget);
     expect(_change(t).change, -15);
     expect(find.text('Menyambung ulang…'), findsOneWidget);
+
+    await env.stop(t);
+  });
+
+  testWidgets('saham yang sama dicari dari halamannya sendiri: harga tetap jalan', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.accept();
+    env.tick(1010, 20, 2.02);
+    await _frames(t, const Duration(seconds: 1));
+
+    // Halaman lama baru dibuang sesudah halaman baru selesai masuk.
+    pushStockFromSearch(env.nav.currentContext!, env.bbca(), backToHome: true);
+    await _frames(t, const Duration(seconds: 1));
+    expect(find.byType(StockDetailPage, skipOffstage: false), findsOneWidget);
+    expect(env.connect.last.closedByClient, isFalse, reason: 'koneksi dipakai halaman baru');
+    env.tick(1020, 30, 3.03);
+    await _frames(t, const Duration(seconds: 1));
+    expect(find.text('1020'), findsOneWidget);
+
+    env.nav.currentState!.pop();
+    await _frames(t, const Duration(seconds: 1));
+    expect(env.connect.last.closedByClient, isTrue, reason: 'tidak ada lagi halaman detail');
 
     await env.stop(t);
   });
