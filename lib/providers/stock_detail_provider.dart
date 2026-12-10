@@ -286,7 +286,7 @@ class StockDetailProvider extends ChangeNotifier {
     if (_socket != null && _wsSymbol == sym) return;
 
     stopLive(); // tutup koneksi lama bila ada
-    if (!_sameTicker(_ticker, sym)) _resetLive();
+    _resetLive(); // harga dari koneksi lama sudah usang, juga untuk saham yang sama
 
     _wsSymbol = sym;
     final LiveSocket socket = _openSocket(

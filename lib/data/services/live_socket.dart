@@ -20,8 +20,8 @@ typedef LiveSocketFactory = LiveSocket Function(Uri uri);
 /// WebSocket harga yang menyambung sendiri (pengganti `LivePricesWS`).
 ///
 /// - Putus/gagal -> coba lagi dengan jeda [backoffSeconds]; jeda kembali ke awal setelah
-///   pesan pertama diterima (bukan sekadar tersambung: server yang menerima lalu langsung
-///   menutup tetap kena jeda yang makin panjang).
+///   pesan data pertama diterima (bukan sekadar tersambung atau pesan `error`: server yang
+///   menerima lalu langsung menutup tetap kena jeda yang makin panjang).
 /// - Percobaan yang tidak dijawab dalam [connectTimeout] dianggap gagal. Tanpa ini satu
 ///   percobaan ke server yang tidak terjangkau menggantung ±2 menit (batas TCP OS) dan
 ///   menahan semua coba ulang.
@@ -87,10 +87,11 @@ class LiveSocket with WidgetsBindingObserver {
     _sub = channel.stream.listen(
       (dynamic event) {
         if (gen != _generation) return;
-        _attempt = 0;
         _markConnected();
         final Map<String, dynamic>? msg = _decode(event);
-        if (msg != null) _messages.add(msg);
+        if (msg == null) return;
+        if (msg['type'] != 'error') _attempt = 0;
+        _messages.add(msg);
       },
       onError: (Object _) => _onLost(gen),
       onDone: () => _onLost(gen),

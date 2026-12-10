@@ -201,12 +201,52 @@ void main() {
     });
   });
 
-  test('pindah A -> B: socket A ditutup, tick/status A tidak dipakai di B', () async {
+  /// BBCA dibuka dan menerima harga 1010.
+  Future<FakeWebSocket> openBbcaWithPrice() async {
     await p.loadAll('BBCA', candleInterval: '1d');
     p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
-    final FakeWebSocket a = connect.last;
-    a.accept();
+    final FakeWebSocket socket = connect.last;
+    socket.accept();
+    socket.serverSend(tick('BBCA', 1010, '2025-12-09', '2025-12-09T10:00:00+07:00'));
     await pumpEventQueue();
+    expect(p.liveLast, 1010);
+    expect(p.liveStamp, isNotNull);
+    return socket;
+  }
+
+  test('buka ulang saham yang sama: harga lama dibuang sampai harga baru datang', () async {
+    await openBbcaWithPrice();
+    p.stopLive(symbol: 'BBCA');
+
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    expect(connect.sockets.length, 2);
+    expect(p.liveLast, isNull);
+    expect(p.liveStamp, isNull);
+    expect(p.chartCandles.last.close, 1000);
+
+    connect.last.accept();
+    connect.last.serverSend(tick('BBCA', 1020, '2025-12-09', '2025-12-09T10:05:00+07:00'));
+    await pumpEventQueue();
+    expect(p.liveLast, 1020);
+  });
+
+  test('saham yang sama selagi koneksinya terbuka: koneksi dan harga dipakai bersama', () async {
+    await openBbcaWithPrice();
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+    expect(connect.sockets.length, 1);
+    expect(p.liveLast, 1010);
+    expect(p.liveStamp, isNotNull);
+  });
+
+  test('pindah saham lewat startLive saja: harga saham lama dibuang', () async {
+    await openBbcaWithPrice();
+    p.startLive(wsBaseUrl: 'ws://x', symbol: 'TLKM');
+    expect(p.liveLast, isNull);
+    expect(p.liveStamp, isNull);
+  });
+
+  test('pindah A -> B: socket A ditutup, tick/status A tidak dipakai di B', () async {
+    final FakeWebSocket a = await openBbcaWithPrice();
 
     await p.loadAll('TLKM', candleInterval: '1d');
     p.startLive(wsBaseUrl: 'ws://x', symbol: 'TLKM');

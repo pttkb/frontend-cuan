@@ -88,6 +88,44 @@ void main() {
     socket.close();
   });
 
+  testWidgets('pesan error dan teks rusak tidak mengembalikan jeda, data harga iya',
+      (WidgetTester tester) async {
+    final FakeConnector connect = FakeConnector();
+    final LiveSocket socket = LiveSocket(uri, connect: connect.call);
+
+    Future<void> replyThenClose(String message) async {
+      connect.last.accept();
+      connect.last.serverSend(message);
+      await tester.pump();
+      expect(socket.status.value, LiveStatus.connected);
+      connect.last.serverClose();
+      await tester.pump();
+    }
+
+    const String error = '{"type":"error","message":"x"}';
+    await replyThenClose(error);
+    await wait(tester, 1);
+    expect(connect.sockets.length, 2);
+
+    await replyThenClose(error);
+    await wait(tester, 1);
+    expect(connect.sockets.length, 2, reason: 'jeda kedua 2 detik');
+    await wait(tester, 1);
+    expect(connect.sockets.length, 3);
+
+    await replyThenClose('{"type":"tick","data":{}}');
+    await wait(tester, 1);
+    expect(connect.sockets.length, 4, reason: 'setelah data harga: kembali 1 detik');
+
+    await replyThenClose('bukan json');
+    await wait(tester, 1);
+    expect(connect.sockets.length, 4, reason: 'teks rusak: jeda tetap naik ke 2 detik');
+    await wait(tester, 1);
+    expect(connect.sockets.length, 5);
+
+    socket.close();
+  });
+
   testWidgets('percobaan yang tidak dijawab 10 detik ditutup lalu dicoba lagi', (
     WidgetTester tester,
   ) async {
