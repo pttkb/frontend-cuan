@@ -5,6 +5,7 @@ import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/core/api_error.dart';
 import 'package:cuan_app/data/services/live_socket.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/utils/price_scale.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
@@ -1453,6 +1454,10 @@ class _CandleChartCardState extends State<_CandleChartCard> {
   Timer? _resetTimer;
   List<CandleItem> _lastRaw = [];
   bool _lastIsIntraday = false;
+
+  /// Candle pertama dan terakhir yang tampil di chart [chart], ikut geseran dan zoom.
+  ({Key chart, int first, int last})? _shown;
+
   @override
   void initState() {
     super.initState();
@@ -1515,8 +1520,93 @@ class _CandleChartCardState extends State<_CandleChartCard> {
     return out;
   }
 
-  /// Balikin (min, max) dari MACD line + signal + histogram, buat nentuin skala axis.
-  (double, double) _macdRange(List<CandleItem> raw) {
+  /// Rata-rata [period] nilai terakhir. Seperti [_ema], nilai ke-0 milik data ke-(period - 1).
+  List<double> _sma(List<double> values, int period) {
+    final out = <double>[];
+    double sum = 0;
+    for (int i = 0; i < values.length; i++) {
+      sum += values[i];
+      if (i >= period) sum -= values[i - period];
+      if (i >= period - 1) out.add(sum / period);
+    }
+    return out;
+  }
+
+  /// Pita (bawah, atas) Bollinger seperti yang digambar Syncfusion: simpangan tiap harga dihitung
+  /// dari rata-rata pada candle-nya sendiri.
+  (List<double>, List<double>) _bollinger(List<double> closes, int period) {
+    final lower = <double>[], upper = <double>[];
+    final middle = _sma(closes, period);
+    if (middle.isEmpty) return (lower, upper);
+    double squared(int i) =>
+        math.pow(closes[i] - middle[math.max(0, i - period + 1)], 2).toDouble();
+    double sum = 0;
+    for (int i = 0; i < closes.length; i++) {
+      sum += squared(i);
+      if (i >= period) sum -= squared(i - period);
+      if (i < period - 1) continue;
+      final spread = 2 * math.sqrt(math.max(0, sum / period));
+      lower.add(middle[i - period + 1] - spread);
+      upper.add(middle[i - period + 1] + spread);
+    }
+    return (lower, upper);
+  }
+
+  /// Bagian [line] yang tampil di candle [first] sampai [last]; nilai ke-0 milik candle ke-[start].
+  List<double> _between(List<double> line, int start, int first, int last) =>
+      <double>[
+        for (int i = math.max(first, start); i <= last; i++) line[i - start],
+      ];
+
+  /// Nilai garis MA/EMA/BOLL yang tampil di candle [first] sampai [last].
+  List<double> _overlayValues(List<CandleItem> raw, int first, int last) {
+    final closes = raw.map((c) => c.close!).toList();
+    if (widget.showMA) return _between(_sma(closes, 14), 13, first, last);
+    if (widget.showEMA) return _between(_ema(closes, 14), 13, first, last);
+    if (!widget.showBOLL) return const <double>[];
+    final (lower, upper) = _bollinger(closes, 20);
+    return <double>[
+      ..._between(lower, 19, first, last),
+      ..._between(upper, 19, first, last),
+    ];
+  }
+
+  /// Skala harga, volume, dan MACD untuk candle [first] sampai [last]. Candle lama di luar layar
+  /// bisa jauh lebih tinggi atau rendah, dan membuat yang tampil jadi gepeng.
+  ({
+    ({double min, double max, double interval}) price,
+    double lowestLabel,
+    double maxVolume,
+    (double, double) macd,
+  })
+  _scale(List<CandleItem> raw, int first, int last) {
+    double low = double.infinity, high = -double.infinity, maxVolume = 0;
+    for (final d in raw.getRange(first, last + 1)) {
+      low = math.min(low, d.low!.toDouble());
+      high = math.max(high, d.high!.toDouble());
+      maxVolume = math.max(maxVolume, (d.volume ?? 0).toDouble());
+    }
+    // Garis indikator di sumbu harga juga tidak boleh terpotong.
+    for (final value in _overlayValues(raw, first, last)) {
+      low = math.min(low, math.max(0, value));
+      high = math.max(high, value);
+    }
+    final price = priceAxisBounds(
+      low,
+      high,
+      bottomSpace: widget.showVol || widget.showRSI || widget.showMACD,
+    );
+    return (
+      price: price,
+      lowestLabel: (low / price.interval).ceil() * price.interval,
+      maxVolume: maxVolume,
+      macd: widget.showMACD ? _macdRange(raw, first, last) : (0, 1),
+    );
+  }
+
+  /// Balikin (min, max) dari MACD line + signal + histogram yang tampil di candle [first] sampai
+  /// [last], buat nentuin skala axis.
+  (double, double) _macdRange(List<CandleItem> raw, int first, int last) {
     final closes = raw.map((c) => (c.close ?? 0).toDouble()).toList();
     if (closes.length < 35) return (-1, 1); // data kurang, kasih default aman
 
@@ -1535,8 +1625,12 @@ class _CandleChartCardState extends State<_CandleChartCard> {
       hist.add(macdLine[i + sigOffset] - signal[i]);
     }
 
-    final all = [...macdLine, ...signal, ...hist];
-    if (all.isEmpty) return (-1, 1);
+    final all = [
+      0.0, // batang histogramnya berdiri di garis nol
+      ..._between(macdLine, 25, first, last),
+      ..._between(signal, 33, first, last),
+      ..._between(hist, 33, first, last),
+    ];
     return (
       all.reduce((a, b) => a < b ? a : b),
       all.reduce((a, b) => a > b ? a : b),
@@ -1627,35 +1721,25 @@ class _CandleChartCardState extends State<_CandleChartCard> {
     // ==============================================================
     // 3) HITUNG INTERVAL & Y-AXIS
     // ==============================================================
-    double rawMin = double.infinity, rawMax = -double.infinity;
-
-    final (macdMin, macdMax) = widget.showMACD ? _macdRange(raw) : (0.0, 1.0);
-
-    double maxVol = 0;
-
-    // Index candle pertama di frame awal. Intraday: skala harga & volume dari candle yang
-    // tampil saja, bukan dari candle warm-up hari sebelumnya.
+    // Index candle pertama di frame awal.
     final int visibleStart = raw
         .indexWhere((CandleItem c) => !_fixTime(c.ts).isBefore(visibleMin))
         .clamp(0, raw.length - 1);
 
-    for (final d in isIntraday ? raw.skip(visibleStart) : raw) {
-      if (d.low! < rawMin) rawMin = d.low!.toDouble();
-      if (d.high! > rawMax) rawMax = d.high!.toDouble();
-      if ((d.volume ?? 0) > maxVol) maxVol = (d.volume ?? 0).toDouble();
+    // initialVisibleMinimum/Maximum hanya dipakai saat chart dibuat; key baru
+    // tiap data dimuat ulang (ganti ticker/timeframe) supaya frame awal ikut reset.
+    // Update harga live tidak mengubah key, jadi geseran user tidak ter-reset.
+    final Key chartKey = ValueKey<(String, String, DateTime, int)>((
+      widget.ticker,
+      range,
+      raw.first.ts,
+      raw.length,
+    ));
+    if (_shown?.chart != chartKey) {
+      _shown = (chart: chartKey, first: visibleStart, last: raw.length - 1);
     }
-    // Interval sumbu harga mengikuti fraksi harga (bilangan bulat, kelipatan tik), bukan pecahan
-    double yInterval = priceAxisInterval(rawMin, rawMax);
-
-    double minY = (rawMin / yInterval).floor() * yInterval;
-    double maxY = (rawMax / yInterval).ceil() * yInterval;
-
-    if (maxY <= minY) maxY = minY + yInterval;
-
-    if (widget.showVol || widget.showRSI || widget.showMACD) {
-      final priceSpan = maxY - minY;
-      minY = minY - (priceSpan * 0.45); // sisakan ruang kosong di bawah
-    }
+    final scale = _scale(raw, _shown!.first, _shown!.last);
+    final (macdMin, macdMax) = scale.macd;
 
     _lastRaw = raw;
     _lastIsIntraday = isIntraday;
@@ -1717,15 +1801,22 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                       ? 280
                       : 200,
                   child: SfCartesianChart(
-                    // initialVisibleMinimum/Maximum hanya dipakai saat chart dibuat; key baru
-                    // tiap data dimuat ulang (ganti ticker/timeframe) supaya frame awal ikut reset.
-                    // Update harga live tidak mengubah key, jadi geseran user tidak ter-reset.
-                    key: ValueKey<(String, String, DateTime, int)>((
-                      widget.ticker,
-                      range,
-                      raw.first.ts,
-                      raw.length,
-                    )),
+                    key: chartKey,
+                    onActualRangeChanged: (ActualRangeChangedArgs args) {
+                      if (args.axisName != 'primaryXAxis') return;
+                      final int last = raw.length - 1;
+                      // Dibulatkan: candle yang baru terlihat tepinya juga ikut.
+                      _shown = (
+                        chart: chartKey,
+                        first: (args.visibleMin as num).round().clamp(0, last),
+                        last: (args.visibleMax as num).round().clamp(0, last),
+                      );
+                      if (_scale(raw, _shown!.first, _shown!.last) == scale) return;
+                      // Dipanggil di tengah layout: baru boleh digambar ulang sesudah frame ini.
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) setState(() {});
+                      });
+                    },
                     plotAreaBorderWidth: 0,
                     backgroundColor: Colors.transparent,
                     primaryXAxis: NumericAxis(
@@ -1744,7 +1835,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                         if ((widget.showVol ||
                                 widget.showRSI ||
                                 widget.showMACD) &&
-                            details.value < rawMin) {
+                            details.value < scale.lowestLabel) {
                           return ChartAxisLabel(
                             '',
                             const TextStyle(color: Colors.transparent),
@@ -1765,18 +1856,10 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                       ),
                       labelStyle: const TextStyle(fontSize: 10),
 
-                      // 👇 FIX: Lepas kuncian untuk Historical agar bisa Auto-Scale 👇
-                      // rangePadding: isIntraday
-                      //     ? ChartRangePadding.none
-                      //     : ChartRangePadding.auto,
-                      // minimum: isIntraday ? minY : null,
-                      // maximum: isIntraday ? maxY : null,
-                      // interval: yInterval,
-                      rangePadding: ChartRangePadding
-                          .none, // <- selalu none, bukan kondisional
-                      minimum: minY, // <- selalu pakai minY
-                      maximum: maxY, // <- selalu pakai maxY
-                      interval: yInterval,
+                      rangePadding: ChartRangePadding.none,
+                      minimum: scale.price.min,
+                      maximum: scale.price.max,
+                      interval: scale.price.interval,
                       plotOffset: 0,
                     ),
                     axes: <ChartAxis>[
@@ -1852,7 +1935,9 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                         isVisible: false,
                         minimum: 0,
                         // dikali 4 supaya bar volume cuma "mengisi" ~25% tinggi bawah chart
-                        maximum: maxVol > 0 ? maxVol * 3.2 : 1,
+                        maximum: scale.maxVolume > 0
+                            ? scale.maxVolume * 3.2
+                            : 1,
                         rangePadding: ChartRangePadding.none,
                       ),
                       NumericAxis(
@@ -1889,27 +1974,31 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                                 : downColor.withOpacity(.35);
                           },
                         ),
-                      if (widget.isCandle)
-                        CandleSeries<CandleItem, num>(
-                          enableTooltip: true,
-                          name: 'price',
-                          dataSource: raw,
-                          xValueMapper: (d, i) => i,
-                          lowValueMapper: (d, _) => d.low,
-                          highValueMapper: (d, _) => d.high,
-                          openValueMapper: (d, _) => d.open,
-                          closeValueMapper: (d, _) => d.close,
-                          width: 0.7,
-                          spacing: 0,
-                          bullColor: upColor,
-                          bearColor: downColor,
-                          enableSolidCandles: true,
-                          animationDuration: animationMs,
-                        )
-                      else
+                      // Indikator hanya bisa membaca seri candle. Di mode garis candle-nya tetap
+                      // ada, tapi tidak terlihat dan tidak ikut ditahan.
+                      CandleSeries<CandleItem, num>(
+                        key: ValueKey<String>('candle ${widget.isCandle}'),
+                        enableTooltip: true,
+                        enableTrackball: widget.isCandle,
+                        opacity: widget.isCandle ? 1 : 0,
+                        name: 'price',
+                        dataSource: raw,
+                        xValueMapper: (d, i) => i,
+                        lowValueMapper: (d, _) => d.low,
+                        highValueMapper: (d, _) => d.high,
+                        openValueMapper: (d, _) => d.open,
+                        closeValueMapper: (d, _) => d.close,
+                        width: 0.7,
+                        spacing: 0,
+                        bullColor: upColor,
+                        bearColor: downColor,
+                        enableSolidCandles: true,
+                        animationDuration: animationMs,
+                      ),
+                      if (!widget.isCandle)
                         AreaSeries<CandleItem, num>(
                           enableTooltip: true,
-                          name: 'price',
+                          name: 'line',
                           dataSource: raw,
                           xValueMapper: (d, i) => i,
                           yValueMapper: (d, _) => d.close,
@@ -1977,18 +2066,18 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                         'raw.length=${raw.length}',
                       );
 
-                      if (info.series?.name != 'price') return;
+                      if (info.series?.name != 'price' &&
+                          info.series?.name != 'line') {
+                        return;
+                      }
 
                       final i = info.dataPointIndex;
                       if (i != null && i >= 0 && i < raw.length) {
                         debugPrint('  -> setState _selectedIndex = $i');
                         setState(() {
                           _selectedIndex = i;
-                          // kalau candle di paruh KIRI data → box tampil di KANAN, dan sebaliknya
-                          // _boxOnRight = i < (raw.length / 2);
-                          final visMin = _visibleMinIndex;
-                          final mid = (visMin + _visibleMaxIndex) / 2;
-                          _boxOnRight = i < mid;
+                          // kalau candle di paruh KIRI layar → box tampil di KANAN, dan sebaliknya
+                          _boxOnRight = i < (_shown!.first + _shown!.last) / 2;
                         });
                         _scheduleReset();
                       } else {

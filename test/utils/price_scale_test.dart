@@ -55,4 +55,43 @@ void main() {
       expect(priceAxisInterval(300, 308), 2);
     });
   });
+
+  group('priceAxisBounds', () {
+    test('pas mengapit harga yang tampil (BBCA 1D, 10 Des 2026)', () {
+      final b = priceAxisBounds(4850, 6500);
+      expect((b.min, b.max, b.interval), (4750, 6500, 250));
+    });
+
+    test('ruang bawah menambah ke bawah saja', () {
+      final b = priceAxisBounds(4850, 6500, bottomSpace: true);
+      expect((b.min, b.max, b.interval), (3750, 6500, 250));
+    });
+
+    test('harga tidak bergerak tetap punya rentang', () {
+      final b = priceAxisBounds(50, 50);
+      expect((b.min, b.max, b.interval), (50, 51, 1));
+    });
+
+    test('di semua rentang: harga utuh, label kelipatan interval, ruang bawah cukup untuk volume', () {
+      for (final price in [3, 120, 200, 350, 500, 800, 1999, 2400, 4999, 6500, 12000]) {
+        for (final range in [0.0, 1, 2, 4, 7, 15, 40, 120, 480, 2500]) {
+          final low = price.toDouble();
+          final high = low + range;
+          for (final bottomSpace in [false, true]) {
+            final b = priceAxisBounds(low, high, bottomSpace: bottomSpace);
+            final reason = 'harga $low..$high, ruang bawah $bottomSpace -> $b';
+            expect(b.interval, priceAxisInterval(low, high), reason: reason);
+            expect(b.min % b.interval, 0, reason: reason);
+            expect(b.max % b.interval, 0, reason: reason);
+            expect(b.min, lessThanOrEqualTo(low), reason: reason);
+            expect(b.max, greaterThanOrEqualTo(high), reason: reason);
+            expect(b.max, greaterThan(b.min), reason: reason);
+            if (bottomSpace) {
+              expect((low - b.min) / (b.max - b.min), greaterThanOrEqualTo(.31), reason: reason);
+            }
+          }
+        }
+      }
+    });
+  });
 }

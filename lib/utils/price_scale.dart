@@ -34,3 +34,18 @@ double priceAxisInterval(
   }
   return (needed / tick).ceil() * tick;
 }
+
+/// Batas sumbu harga yang memuat [low]..[high]. Batasnya kelipatan interval, jadi setiap label adalah
+/// harga yang valid. [bottomSpace] menyisakan sepertiga bawah chart untuk volume, RSI, atau MACD.
+({double min, double max, double interval}) priceAxisBounds(
+  double low,
+  double high, {
+  bool bottomSpace = false,
+}) {
+  final interval = priceAxisInterval(low, high);
+  var min = (low / interval).floor() * interval;
+  var max = (high / interval).ceil() * interval;
+  if (max <= min) max = min + interval;
+  if (bottomSpace) min -= (0.45 * (max - min) / interval).ceil() * interval;
+  return (min: min, max: max, interval: interval);
+}

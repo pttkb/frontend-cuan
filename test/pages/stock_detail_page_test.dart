@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/freshness_label.dart';
@@ -19,6 +20,7 @@ import 'package:cuan_app/pages/screen/stock_detail_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
+import 'package:cuan_app/utils/price_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -261,19 +263,128 @@ Map<String, double> _layers(WidgetTester t) {
   final SfCartesianChart chart = t.widget(find.byType(SfCartesianChart));
   String name(Object layer) => '${layer.runtimeType}'.split('<').first;
   return <String, double>{
-    for (final CartesianSeries<dynamic, dynamic> s in chart.series) name(s): s.animationDuration,
+    for (final CartesianSeries<dynamic, dynamic> s in chart.series)
+      if (s.opacity > 0) name(s): s.animationDuration,
     for (final TechnicalIndicator<dynamic, dynamic> i in chart.indicators)
       name(i): i.animationDuration,
   };
 }
 
-/// Tahan candle paling kanan sampai kotak infonya muncul.
-Future<void> _holdLastCandle(WidgetTester t) async {
+/// Tahan candle paling kanan (atau di [fromRight] piksel dari tepi kanan chart) sampai kotak infonya
+/// muncul.
+Future<void> _holdLastCandle(WidgetTester t, {double fromRight = 60}) async {
   final Rect chart = t.getRect(find.byType(SfCartesianChart));
-  final TestGesture finger = await t.startGesture(chart.centerRight - const Offset(60, 0));
+  final TestGesture finger = await t.startGesture(chart.centerRight - Offset(fromRight, 0));
   await _frames(t, const Duration(seconds: 1));
   await finger.up();
   await t.pump();
+}
+
+/// Candle [interval] sampai Desember 2026, satu per harga tutup di [closes] (yang terakhir paling
+/// baru). Ekornya 4% ke atas dan ke bawah, volumenya sepersepuluh harganya.
+List<CandleItem> _history(List<double> closes, {String interval = '1d'}) {
+  final int last = closes.length - 1;
+  return <CandleItem>[
+    for (int i = 0; i <= last; i++)
+      CandleItem(
+        ts: switch (interval) {
+          '5m' => DateTime.utc(2026, 12, 9, 8, 5 * (i - last)),
+          '1w' => DateTime(2026, 12, 7 - 7 * (last - i)),
+          '1M' => DateTime(2026, 12 - (last - i)),
+          _ => DateTime(2026, 12, 9 - (last - i)),
+        },
+        open: closes[i],
+        high: closes[i] * 1.04,
+        low: closes[i] * .96,
+        close: closes[i],
+        volume: closes[i] ~/ 10,
+      ),
+  ];
+}
+
+/// Harga saham yang pernah jatuh separuh: [recent] candle terakhir di 5.000, sebelumnya 10.000.
+List<double> _halved(int count, {required int recent}) => <double>[
+  ...List<double>.filled(count - recent, 10000),
+  ...List<double>.filled(recent, 5000),
+];
+
+/// Rentang yang tergambar di sumbu chart ke-[i]: 0 = candle, 1 = harga, 2 = RSI/MACD, 3 = volume.
+/// Dibulatkan: rentang dari Syncfusion bisa meleset sepersekian (54,99999999999999).
+(num, num) _axis(WidgetTester t, int i) {
+  final dynamic range = (t.renderObject(find.byType(NumericAxis).at(i)) as dynamic).visibleRange;
+  num rounded(dynamic value) => ((value as num) * 1000).round() / 1000;
+  return (rounded(range.minimum), rounded(range.maximum));
+}
+
+/// Tinggi titik-titik [indicator] yang tampil di area chart: 0 = dasar, 1 = puncak.
+List<double> _lineHeights(WidgetTester t, String indicator) {
+  final dynamic line = t.renderObject(
+    find.byWidgetPredicate((Widget w) => '${w.runtimeType}'.startsWith(indicator)),
+  );
+  final double width = line.size.width as double;
+  final num bottom = line.yAxis.visibleRange.minimum as num;
+  final num top = line.yAxis.visibleRange.maximum as num;
+  return <double>[
+    for (double x = 0; x <= width; x++)
+      for (final dynamic point in (line.trackballInfo(Offset(x, 0)) as List<dynamic>?) ?? <dynamic>[])
+        if ((point.position as Offset).dx >= 0 && (point.position as Offset).dx <= width)
+          ((point.point.y as num) - bottom) / (top - bottom),
+  ];
+}
+
+/// Geser chart [dx] piksel: positif menampilkan candle yang lebih lama.
+Future<void> _pan(WidgetTester t, double dx) async {
+  await t.timedDrag(
+    find.byType(SfCartesianChart),
+    Offset(dx, 0),
+    const Duration(milliseconds: 300),
+  );
+  await _frames(t, const Duration(milliseconds: 200));
+}
+
+/// Zoom chart dengan dua jari yang masing-masing menjauh [apart] piksel dari tengah.
+Future<void> _zoom(WidgetTester t, double apart) async {
+  final Offset center = t.getCenter(find.byType(SfCartesianChart));
+  final TestGesture left = await t.startGesture(center - const Offset(20, 0));
+  final TestGesture right = await t.startGesture(center + const Offset(20, 0));
+  await t.pump();
+  for (int i = 0; i < 20; i++) {
+    await left.moveBy(Offset(-apart / 20, 0));
+    await right.moveBy(Offset(apart / 20, 0));
+    await t.pump();
+  }
+  await left.up();
+  await right.up();
+  await _frames(t, const Duration(milliseconds: 300));
+}
+
+/// Label sumbu harga, dari bawah ke atas.
+List<num> _labels(WidgetTester t) {
+  final dynamic axis = t.renderObject(find.byType(NumericAxis).at(1));
+  return <num>[
+    for (final dynamic label in axis.visibleLabels as List<dynamic>)
+      if (label.renderText != '') label.value as num,
+  ];
+}
+
+/// Candle yang tampil tergambar utuh dan tidak gepeng, dengan ruang di bawahnya untuk volume.
+void _expectFits(WidgetTester t, List<CandleItem> candles) {
+  final (num first, num last) = _axis(t, 0);
+  final List<CandleItem> shown = candles.sublist(first.round(), last.round() + 1);
+  final double low = shown.map((CandleItem c) => c.low!).reduce(math.min);
+  final double high = shown.map((CandleItem c) => c.high!).reduce(math.max);
+  final (num bottom, num top) = _axis(t, 1);
+  final String reason = 'candle $first..$last: harga $low..$high, sumbu $bottom..$top';
+  expect(top, greaterThanOrEqualTo(high), reason: reason);
+  expect((low - bottom) / (top - bottom), inInclusiveRange(.3, .5), reason: reason);
+  expect((high - low) / (top - bottom), greaterThan(.4), reason: reason);
+  expect(_axis(t, 3), (0, shown.map((CandleItem c) => c.volume!).reduce(math.max) * 3.2));
+
+  // Labelnya harga yang valid (kelipatan fraksi harga), hanya di sebelah candle.
+  final List<num> labels = _labels(t);
+  expect(labels.length, inInclusiveRange(4, 12), reason: '$labels');
+  expect(labels, everyElement(greaterThanOrEqualTo(low)));
+  expect(labels.where((num price) => price % priceTickSize(high) != 0), isEmpty);
 }
 
 void main() {
@@ -752,5 +863,301 @@ void main() {
     expect(find.text('09 Dec 2026, 09:45'), findsOneWidget);
 
     await env.stop(t);
+  });
+
+  group('skala chart mengikuti candle yang tampil', () {
+    /// Detail saham yang candle 1D-nya [closes], lalu tombol indikator [tap] diketuk (MA dan VOL
+    /// menyala dari awal).
+    Future<_Env> open(WidgetTester t, List<double> closes, {String? tap}) async {
+      final _Env env = _Env();
+      env.api.candles = <String, List<CandleItem>>{'1d': _history(closes)};
+      await env.start(t);
+      env.push();
+      await _frames(t, const Duration(seconds: 1));
+      if (tap != null) {
+        await t.tap(find.text(tap).last);
+        await _frames(t, const Duration(seconds: 1));
+      }
+      return env;
+    }
+
+    for (final (String label, String interval, int count, int shown) in <(String, String, int, int)>[
+      ('5m', '5m', 152, 97), // candle hari ini saja
+      ('1D', '1d', 300, 91), // 90 hari
+      ('1W', '1w', 102, 52),
+      ('1M', '1M', 24, 12),
+    ]) {
+      testWidgets('$label: harga lama baru ikut dihitung saat digeser ke sana', (t) async {
+        final _Env env = await open(t, _halved(300, recent: 91), tap: 'MA');
+        final List<CandleItem> candles = _history(_halved(count, recent: shown), interval: interval);
+        env.api.candles[interval] = candles;
+        await t.tap(find.text(label));
+        await _frames(t, const Duration(seconds: 1));
+
+        expect(_axis(t, 0), (count - shown, count - 1));
+        _expectFits(t, candles);
+
+        await _pan(t, 150);
+        expect(_axis(t, 0).$1, lessThan(count - shown - 1));
+        _expectFits(t, candles);
+
+        await env.stop(t);
+      });
+    }
+
+    testWidgets('digeser ke candle lama: ikut menyesuaikan, lalu kembali', (t) async {
+      final List<double> closes = _halved(300, recent: 120);
+      final List<CandleItem> candles = _history(closes);
+      final _Env env = await open(t, closes);
+      expect(_axis(t, 0), (209, 299));
+      _expectFits(t, candles);
+
+      await _pan(t, 200);
+      expect(_axis(t, 0).$1, lessThan(179), reason: 'harga lama masuk dari kiri');
+      expect(_axis(t, 0).$2, greaterThan(180));
+      _expectFits(t, candles);
+
+      await _pan(t, 300);
+      expect(_axis(t, 0).$2, lessThan(179), reason: 'tinggal harga lama');
+      _expectFits(t, candles);
+
+      await _pan(t, -600);
+      expect(_axis(t, 0), (209, 299));
+      _expectFits(t, candles);
+
+      await env.stop(t);
+    });
+
+    testWidgets('di-zoom: ikut menyesuaikan', (t) async {
+      final List<double> closes = _halved(300, recent: 75);
+      final _Env env = await open(t, closes, tap: 'MA');
+      expect(_axis(t, 1).$2, greaterThan(10000));
+
+      await _zoom(t, 60);
+      expect(_axis(t, 0).$1, greaterThan(225), reason: 'tinggal harga baru');
+      _expectFits(t, _history(closes));
+
+      await env.stop(t);
+    });
+
+    testWidgets('candle di tepi layar: dihitung hanya kalau terlihat', (t) async {
+      final List<double> closes = List<double>.filled(300, 5000);
+      closes[200] = 20000; // lebar candle 0,7: terlihat dari 199,65 sampai 200,35
+      final List<CandleItem> candles = _history(closes);
+      final _Env env = await open(t, closes, tap: 'MA');
+      final TestGesture finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      await finger.moveBy(const Offset(20, 0));
+      await t.pump();
+
+      // [right] = tepi kanan layar, selain itu tepi kirinya.
+      for (final (bool right, double from, double to, bool visible) in <(bool, double, double, bool)>[
+        (false, 200.55, 200.95, false),
+        (false, 200.05, 200.3, true),
+        (true, 199.7, 199.95, true),
+        (true, 199.05, 199.45, false),
+      ]) {
+        num edge() => right ? _axis(t, 0).$2 : _axis(t, 0).$1;
+        for (int i = 0; i < 100 && edge() >= to; i++) {
+          await finger.moveBy(Offset(math.max(.4, (edge() - to) * 1.5), 0));
+          await t.pump();
+        }
+        await t.pump();
+        expect(edge(), inInclusiveRange(from, to));
+        _expectFits(t, candles);
+        expect(_axis(t, 1).$2, visible ? greaterThan(20000) : lessThan(6000), reason: '${_axis(t, 0)}');
+      }
+
+      await finger.up();
+      await env.stop(t);
+    });
+
+    testWidgets('digeser tanpa mengubah skala: chart tidak dibangun ulang', (t) async {
+      final _Env env = await open(t, List<double>.filled(300, 5000));
+      final Widget chart = t.widget(find.byType(SfCartesianChart));
+      await _pan(t, 200);
+      expect(_axis(t, 0).$1, lessThan(180));
+      expect(t.widget(find.byType(SfCartesianChart)), same(chart));
+
+      await env.stop(t);
+    });
+
+    testWidgets('harga live tidak mereset geseran', (t) async {
+      final _Env env = await open(t, _halved(300, recent: 120));
+      env.connect.last.accept();
+      await _pan(t, 100);
+      final ((num, num), (num, num)) before = (_axis(t, 0), _axis(t, 1));
+      expect(before.$1.$2, lessThan(290), reason: 'candle hari ini sudah di luar layar');
+
+      env.tick(7000, 2000, 40, date: '2026-12-09');
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.text('7000'), findsOneWidget);
+      expect((_axis(t, 0), _axis(t, 1)), before);
+
+      await _pan(t, -300);
+      expect(_axis(t, 0), (209, 299));
+      expect(_axis(t, 1).$2, inInclusiveRange(7000, 7500), reason: 'candle hari ini naik ke 7.000');
+
+      await env.stop(t);
+    });
+
+    testWidgets('ganti timeframe sesudah digeser: mulai lagi dari frame awal', (t) async {
+      final List<double> closes = _halved(300, recent: 120);
+      final _Env env = await open(t, closes);
+      env.api.candles['1w'] = _history(_halved(102, recent: 70), interval: '1w');
+      await _pan(t, 500);
+      expect(_axis(t, 0).$2, lessThan(179));
+
+      await t.tap(find.text('1W'));
+      await _frames(t, const Duration(seconds: 1));
+      _expectFits(t, env.api.candles['1w']!);
+
+      await t.tap(find.text('1D'));
+      await _frames(t, const Duration(seconds: 1));
+      expect(_axis(t, 0), (209, 299));
+      _expectFits(t, env.api.candles['1d']!);
+
+      await env.stop(t);
+    });
+
+    // Harga jatuh dari 8.000 tepat sebelum frame awal: rata-ratanya masih jauh di atas candle.
+    for (final (String label, String indicator) in <(String, String)>[
+      ('MA', 'SmaIndicatorWidget'),
+      ('EMA', 'EmaIndicatorWidget'),
+      ('BOLL', 'BollingerIndicatorWidget'),
+    ]) {
+      testWidgets('garis $label tidak terpotong', (t) async {
+        final List<double> closes = <double>[
+          ...List<double>.filled(205, 8000),
+          ...List<double>.filled(95, 5000),
+        ];
+        final _Env env = await open(t, closes, tap: label == 'MA' ? null : label);
+        expect(_axis(t, 0), (209, 299));
+        final List<double> heights = _lineHeights(t, indicator);
+        expect(heights, everyElement(inInclusiveRange(.3, 1)));
+        expect(heights.reduce(math.max), greaterThan(.85), reason: 'skalanya tidak berlebihan');
+
+        await env.stop(t);
+      });
+    }
+
+    testWidgets('BOLL di bawah nol: label harganya tidak minus', (t) async {
+      final List<double> closes = <double>[
+        ...List<double>.filled(225, 20000),
+        ...List<double>.filled(75, 5000),
+      ];
+      final _Env env = await open(t, closes, tap: 'BOLL');
+      expect(_labels(t).first, 0);
+
+      await env.stop(t);
+    });
+
+    // Harga jatuh jauh sebelum frame awal: garisnya sudah lama menempel lagi di candle.
+    for (final String label in <String>['EMA', 'BOLL']) {
+      testWidgets('$label: jatuhnya harga di luar layar tidak membuatnya gepeng', (t) async {
+        final List<double> closes = _halved(300, recent: 150);
+        final _Env env = await open(t, closes, tap: label);
+        expect(_axis(t, 0), (209, 299));
+        _expectFits(t, _history(closes));
+
+        await env.stop(t);
+      });
+    }
+
+    for (final (String drop, int recent) in <(String, int)>[
+      ('di luar layar', 120),
+      ('di layar', 40),
+    ]) {
+      testWidgets('MACD mengisi zonanya: harga jatuh $drop', (t) async {
+        final _Env env = await open(t, _halved(300, recent: recent));
+        t.view.physicalSize = const Size(2500, 2400); // semua tombol indikator terlihat
+        await t.pump();
+        await t.tap(find.text('MACD').last);
+        await _frames(t, const Duration(seconds: 1));
+        expect(_axis(t, 0), (209, 299));
+        final List<double> heights = _lineHeights(t, 'MacdIndicatorWidget');
+        expect(heights.reduce(math.min), closeTo(1 / 41, .005), reason: 'menyentuh dasar zonanya');
+        expect(heights, everyElement(lessThan(.3)), reason: 'tidak menabrak candle');
+
+        await env.stop(t);
+      });
+    }
+
+    testWidgets('MACD: garis nolnya tetap terlihat saat di-zoom', (t) async {
+      // Naik 5% per candle: garis MACD, sinyal, dan histogramnya jauh di atas nol.
+      final _Env env = await open(t, <double>[
+        ...List<double>.filled(230, 1000),
+        for (int i = 1; i <= 70; i++) 1000 * math.pow(1.05, math.min(i, 40)).toDouble(),
+      ]);
+      t.view.physicalSize = const Size(2500, 2400); // semua tombol indikator terlihat
+      await t.pump();
+      await t.tap(find.text('MACD').last);
+      await _frames(t, const Duration(seconds: 1));
+      await _zoom(t, 60);
+      await _zoom(t, 150);
+      final (num first, num last) = _axis(t, 0);
+      expect(last - first, lessThan(5));
+      expect(_axis(t, 2).$1, lessThanOrEqualTo(0));
+
+      await env.stop(t);
+    });
+
+    testWidgets('ruang di bawah candle hanya saat ada volume, RSI, atau MACD', (t) async {
+      final List<double> closes = _halved(300, recent: 120);
+      final _Env env = await open(t, closes);
+      t.view.physicalSize = const Size(2500, 2400); // semua tombol indikator terlihat
+      await t.pump();
+      for (final String indicator in <String>['RSI', 'MACD', 'VOL']) {
+        await t.tap(find.text(indicator).last);
+        await _frames(t, const Duration(seconds: 1));
+        _expectFits(t, env.api.candles['1d']!);
+      }
+      await t.tap(find.text('VOL').last);
+      await _frames(t, const Duration(seconds: 1));
+      expect(_axis(t, 1), (4800, 5200));
+
+      await env.stop(t);
+    });
+
+    testWidgets('mode garis: garis indikator tetap ada dan mengikuti harga', (t) async {
+      final _Env env = await open(t, _halved(300, recent: 120));
+      env.connect.last.accept();
+      final List<double> candleMode = _lineHeights(t, 'SmaIndicatorWidget');
+      expect(candleMode, isNotEmpty);
+
+      await t.tap(find.byIcon(Icons.show_chart));
+      await _frames(t, const Duration(seconds: 1));
+      await _pan(t, 100);
+      await _pan(t, -300);
+      expect(_lineHeights(t, 'SmaIndicatorWidget'), candleMode);
+
+      env.tick(7000, 2000, 40, date: '2026-12-09');
+      await _frames(t, const Duration(seconds: 1));
+      final (num bottom, num top) = _axis(t, 1);
+      final double lastMA = bottom + _lineHeights(t, 'SmaIndicatorWidget').last * (top - bottom);
+      expect(lastMA, closeTo((13 * 5000 + 7000) / 14, 5));
+
+      await _holdLastCandle(t, fromRight: 100);
+      expect(find.textContaining(RegExp(r'^\d\d \w{3} 2026$')), findsOneWidget);
+
+      await t.tap(find.byIcon(Icons.candlestick_chart));
+      await _frames(t, const Duration(milliseconds: 100));
+      final dynamic candles = t.renderObject(find.byType(CandleSeries<CandleItem, num>));
+      expect(candles.animationController.isAnimating, isTrue, reason: 'candle tumbuh lagi');
+
+      await env.stop(t);
+    });
+
+    testWidgets('kotak info tidak menutupi candle yang ditahan', (t) async {
+      final _Env env = await open(t, List<double>.filled(300, 5000));
+      await _pan(t, 400);
+      expect(_axis(t, 0).$2, lessThan(209));
+
+      await _holdLastCandle(t, fromRight: 100);
+      final Finder date = find.textContaining(RegExp(r'^\d\d \w{3} 2026$'));
+      final double middle = t.getCenter(find.byType(SfCartesianChart)).dx;
+      expect(t.getCenter(date).dx, lessThan(middle), reason: 'candle di kanan: kotaknya di kiri');
+
+      await env.stop(t);
+    });
   });
 }
