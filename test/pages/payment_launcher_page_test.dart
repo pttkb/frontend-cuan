@@ -143,9 +143,27 @@ void main() {
 
     await t.tap(find.text('Kembali'));
     await _frames(t, 600);
-    expect(env.results, <bool?>[false]);
+    expect(env.results, <bool?>[true], reason: 'pemanggil memuat ulang isi khusus member');
     expect(env.checkout.n, 1);
   });
+
+  for (final (String name, Future<void> Function(WidgetTester) back) in [
+    ('tombol back HP', (WidgetTester t) async => t.binding.handlePopRoute()),
+    ('panah di atas', (WidgetTester t) => t.pageBack()),
+  ]) {
+    testWidgets('sudah member, keluar lewat $name: pemanggil tetap diberi tahu', (
+      WidgetTester t,
+    ) async {
+      final _Env env = _Env(<int>[409]);
+      await _open(t, env);
+      expectMemberView(env);
+
+      await back(t);
+      await _frames(t, 600);
+      expect(env.results, <bool?>[true]);
+      expect(find.byType(PaymentLauncherPage), findsNothing);
+    });
+  }
 
   testWidgets('profil gagal dimuat ulang: pesannya tetap tampil', (WidgetTester t) async {
     final _Env env = _Env(<int>[409])..users.fail = true;
@@ -166,5 +184,20 @@ void main() {
     await t.tap(find.text('Coba lagi'));
     await _frames(t, 1000);
     expectMemberView(env);
+  });
+
+  testWidgets('galat lain lalu keluar: bukan member', (WidgetTester t) async {
+    final _Env env = _Env(<int>[500]);
+    await _open(t, env);
+    await t.tap(find.text('Kembali'));
+    await _frames(t, 600);
+    expect(env.results, <bool?>[false]);
+
+    await t.tap(find.text('Bayar'));
+    await _frames(t, 1000);
+    expect(find.text('Pembayaran belum bisa disiapkan'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await _frames(t, 600);
+    expect(env.results, <bool?>[false, null]);
   });
 }

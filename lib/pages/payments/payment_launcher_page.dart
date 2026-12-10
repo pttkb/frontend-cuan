@@ -14,7 +14,8 @@ import 'package:provider/provider.dart';
 /// di sini. Dulu user langsung dilempar mundur dua layar dan harus mencentang
 /// persetujuan lagi.
 ///
-/// Member seumur hidup ditolak backend: yang tampil status membernya, tanpa "Coba lagi".
+/// Member seumur hidup ditolak backend: yang tampil status membernya, tanpa "Coba lagi". Lewat mana pun
+/// keluarnya, hasilnya `true` seperti habis bayar, supaya pemanggil membuka kunci isi khusus member.
 class PaymentLauncherPage extends StatefulWidget {
   const PaymentLauncherPage({super.key});
 
@@ -89,70 +90,76 @@ class _PaymentLauncherPageState extends State<PaymentLauncherPage> {
     final cs = Theme.of(context).colorScheme;
     final reduce = MediaQuery.disableAnimationsOf(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_alreadyMember ? 'Membership' : 'Menyiapkan Pembayaran'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: AnimatedSwitcher(
-              duration: reduce
-                  ? Duration.zero
-                  : const Duration(milliseconds: 260),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              child: _loading
-                  ? Column(
-                      key: const ValueKey('loading'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CuanSpinner(size: 44),
-                        const SizedBox(height: 16),
-                        Text('Menyiapkan QRIS…', style: t.bodyLarge),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Biasanya beberapa detik.',
-                          style: t.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
+    return PopScope<bool>(
+      canPop: !_alreadyMember,
+      onPopInvokedWithResult: (bool didPop, bool? _) {
+        if (!didPop) Navigator.pop(context, true);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_alreadyMember ? 'Membership' : 'Menyiapkan Pembayaran'),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: AnimatedSwitcher(
+                duration: reduce
+                    ? Duration.zero
+                    : const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeIn,
+                child: _loading
+                    ? Column(
+                        key: const ValueKey('loading'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const CuanSpinner(size: 44),
+                          const SizedBox(height: 16),
+                          Text('Menyiapkan QRIS…', style: t.bodyLarge),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Biasanya beberapa detik.',
+                            style: t.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
-                    )
-                  : _alreadyMember
-                  ? _Message(
-                      key: const ValueKey('member'),
-                      icon: Icons.verified_rounded,
-                      iconColor: cs.primary,
-                      title: 'Kamu sudah member',
-                      body: _error ?? '',
-                      actions: [
-                        AppButton(
-                          label: 'Kembali',
-                          onPressed: () => Navigator.pop(context, false),
-                        ),
-                      ],
-                    )
-                  : _Message(
-                      key: const ValueKey('error'),
-                      icon: Icons.error_outline_rounded,
-                      iconColor: cs.error,
-                      title: 'Pembayaran belum bisa disiapkan',
-                      body: _error ?? '',
-                      actions: [
-                        AppButton(
-                          label: 'Coba lagi',
-                          icon: Icons.refresh_rounded,
-                          onPressed: _start,
-                        ),
-                        const SizedBox(height: 8),
-                        AppButton.secondary(
-                          label: 'Kembali',
-                          onPressed: () => Navigator.pop(context, false),
-                        ),
-                      ],
-                    ),
+                        ],
+                      )
+                    : _alreadyMember
+                    ? _Message(
+                        key: const ValueKey('member'),
+                        icon: Icons.verified_rounded,
+                        iconColor: cs.primary,
+                        title: 'Kamu sudah member',
+                        body: _error ?? '',
+                        actions: [
+                          AppButton(
+                            label: 'Kembali',
+                            onPressed: () => Navigator.pop(context, true),
+                          ),
+                        ],
+                      )
+                    : _Message(
+                        key: const ValueKey('error'),
+                        icon: Icons.error_outline_rounded,
+                        iconColor: cs.error,
+                        title: 'Pembayaran belum bisa disiapkan',
+                        body: _error ?? '',
+                        actions: [
+                          AppButton(
+                            label: 'Coba lagi',
+                            icon: Icons.refresh_rounded,
+                            onPressed: _start,
+                          ),
+                          const SizedBox(height: 8),
+                          AppButton.secondary(
+                            label: 'Kembali',
+                            onPressed: () => Navigator.pop(context, false),
+                          ),
+                        ],
+                      ),
+              ),
             ),
           ),
         ),
