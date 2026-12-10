@@ -17,6 +17,7 @@ import 'package:cuan_app/pages/payments/payment_launcher_page.dart';
 import 'package:cuan_app/pages/payments/payment_method_page.dart';
 import 'package:cuan_app/pages/screen/broker_info_page.dart';
 import 'package:cuan_app/pages/screen/daftar_broker_page.dart';
+import 'package:cuan_app/pages/screen/foreign_flow_page.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
 import 'package:cuan_app/pages/menu/settings_page.dart';
 import 'package:cuan_app/pages/launch/help_page.dart';
@@ -58,6 +59,9 @@ class AppRoutes {
   static const historyVideo = '/history_video';
   static const brokerInfo = '/broker_info';
   static const daftarBroker = '/daftar_broker';
+
+  /// Foreign Flow per saham. Argumen: `{'ticker': String, 'companyName': String}`.
+  static const foreignFlow = '/foreign_flow';
 
   //menu
   static const settings = '/settings';
@@ -247,6 +251,7 @@ class AppRoutes {
     //detail
     brokerInfo: (_) => BrokerInfoPage(),
     daftarBroker: (_) => DaftarBrokerPage(),
+    foreignFlow: (_) => const ForeignFlowPage(),
     keyStats: (context) {
       final args =
           ModalRoute.of(context)!.settings.arguments as Map<String, dynamic>?;
