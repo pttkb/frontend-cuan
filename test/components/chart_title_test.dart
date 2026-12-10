@@ -21,7 +21,7 @@ class _NoAuth implements AuthService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Judul chart layar penuh (halamannya sendiri memuat WebView, jadi tidak bisa dites di sini).
+/// Judul chart layar penuh.
 void main() {
   Future<void> host(WidgetTester t, ChartDataSource<ChangeNotifier> source, {double textScale = 1}) =>
       t.pumpWidget(

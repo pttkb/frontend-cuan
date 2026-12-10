@@ -16,6 +16,14 @@ class _FakeStocks implements StocksService {
   void respond(String interval) =>
       _pending.remove(interval)!.complete(_payloadFor(interval));
 
+  /// Payload tanpa candle tidak disimpan di cache: permintaan berikutnya ke backend lagi.
+  void respondEmpty(String interval) => _pending
+      .remove(interval)!
+      .complete(const ChartPayload(candles: <Ohlc>[]));
+
+  void fail(String interval) =>
+      _pending.remove(interval)!.completeError(Exception('offline'));
+
   @override
   Future<ChartPayload> getStockChartWithIndicators({
     required String ticker,
@@ -109,5 +117,55 @@ void main() {
 
     expect(api.requests, <String>['BBRI:1d', 'BBCA:1d']);
     expect(provider.tvChartPayload, isNotNull);
+  });
+
+  test('selama timeframe baru dimuat, chart-nya masih timeframe lama', () async {
+    final Future<void> daily = provider.fetchTvCandles('BBRI');
+    api.respond('1d');
+    await daily;
+
+    final Future<void> minute = provider.setTvTimeframe(
+      'BBRI',
+      ChartTimeframe.minute15,
+    );
+    expect(provider.tvTimeframe, ChartTimeframe.minute15);
+    expect(provider.tvPayloadTimeframe, ChartTimeframe.day1);
+    api.respond('15m');
+    await minute;
+    expect(provider.tvPayloadTimeframe, ChartTimeframe.minute15);
+
+    await provider.setTvTimeframe('BBRI', ChartTimeframe.day1); // dari cache
+    expect(provider.tvPayloadTimeframe, ChartTimeframe.day1);
+  });
+
+  test('timeframe baru gagal dimuat: chart timeframe lama dibuang', () async {
+    final Future<void> daily = provider.fetchTvCandles('BBRI');
+    api.respond('1d');
+    await daily;
+
+    final Future<void> minute = provider.setTvTimeframe(
+      'BBRI',
+      ChartTimeframe.minute15,
+    );
+    api.fail('15m');
+    await minute;
+    expect(provider.tvChartPayload, isNull);
+    expect(provider.tvPayloadTimeframe, ChartTimeframe.minute15);
+    expect(provider.errTv, isNotNull);
+    expect(provider.loadingTv, isFalse);
+  });
+
+  test('timeframe yang sama gagal dimuat ulang: chart-nya tetap', () async {
+    final Future<void> daily = provider.fetchTvCandles('BBRI');
+    api.respondEmpty('1d');
+    await daily;
+    final ChartPayload? shown = provider.tvChartPayload;
+    expect(shown, isNotNull);
+
+    final Future<void> again = provider.fetchTvCandles('BBRI');
+    api.fail('1d');
+    await again;
+    expect(provider.tvChartPayload, same(shown));
+    expect(provider.errTv, isNotNull);
   });
 }

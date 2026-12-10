@@ -96,6 +96,10 @@ class StocksProvider extends ChangeNotifier {
 
   /// Resolusi candle di halaman chart TradingView, BUKAN window waktu.
   ChartTimeframe tvTimeframe = ChartTimeframe.defaultTimeframe;
+
+  /// Timeframe [tvChartPayload]: tertinggal dari [tvTimeframe] selama timeframe baru dimuat.
+  ChartTimeframe get tvPayloadTimeframe => _tvPayloadTimeframe ?? tvTimeframe;
+  ChartTimeframe? _tvPayloadTimeframe;
   static const String _ihsgSymbol = 'IHSG';
   final ChartPayloadCache _tvCache = ChartPayloadCache();
 
@@ -542,6 +546,12 @@ class StocksProvider extends ChangeNotifier {
     await fetchTvCandles();
   }
 
+  /// Chart yang tampil di timeframe [tvTimeframe]; null = belum ada.
+  void _setTvPayload(ChartPayload? payload) {
+    tvChartPayload = payload;
+    _tvPayloadTimeframe = payload == null ? null : tvTimeframe;
+  }
+
   /// Candles IHSG untuk halaman TradingViewChartPage (IHSG).
   /// interval yang dikirim ke backend = resolusi asli ([ChartTimeframe.apiInterval]),
   /// BUKAN mapping window kayak di fetchIndexCandles(): tiap candle = 1 resolusi.
@@ -550,7 +560,7 @@ class StocksProvider extends ChangeNotifier {
     final ChartTimeframe timeframe = tvTimeframe;
     final ChartPayload? cached = _tvCache.get(_ihsgSymbol, timeframe);
     if (cached != null) {
-      tvChartPayload = cached;
+      _setTvPayload(cached);
       loadingTv = false;
       errTv = null;
       notifyListeners();
@@ -573,7 +583,9 @@ class StocksProvider extends ChangeNotifier {
     }
     // User sudah pindah timeframe: hasil ini cukup masuk cache.
     if (timeframe != tvTimeframe) return;
-    tvChartPayload = payload ?? tvChartPayload;
+    // Gagal pindah timeframe: chart lama jangan tampil di bawah pilihan yang baru. Gagal memuat
+    // ulang timeframe yang sama: chart lama tetap.
+    if (payload != null || _tvPayloadTimeframe != timeframe) _setTvPayload(payload);
     errTv = error;
     loadingTv = false;
     notifyListeners();

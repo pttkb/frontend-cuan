@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cuan_app/data/model/chart_payload.dart';
+import 'package:cuan_app/data/model/chart_timeframe.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/home_page.dart' show Ohlc;
@@ -49,6 +50,10 @@ class _GatedStocksService implements StocksService {
       ],
     ),
   );
+
+  /// Payload tanpa candle tidak disimpan di cache: permintaan berikutnya ke backend lagi.
+  void respondEmpty(String key) =>
+      _pending.remove(key)!.complete(const ChartPayload(candles: <Ohlc>[]));
 
   void fail(String key) => _pending.remove(key)!.completeError(Exception('timeout'));
 
@@ -235,6 +240,62 @@ void main() {
       await again;
       expect(q.ihsgCandles.single.close, 390);
       expect(q.errIndex, isNotNull);
+    });
+  });
+
+  group('chart layar penuh', () {
+    // 1D = 1d/480, 15m = 15m/300 (lihat ChartTimeframe)
+    late _GatedStocksService gated;
+    late StocksProvider q;
+
+    setUp(() {
+      gated = _GatedStocksService();
+      q = StocksProvider(gated, _FakeAuthService());
+    });
+
+    /// Chart harian tampil.
+    Future<void> openDaily() async {
+      final Future<void> daily = q.fetchTvCandles();
+      gated.respond('1d/480', 5288);
+      await daily;
+    }
+
+    test('selama timeframe baru dimuat, chart-nya masih timeframe lama', () async {
+      await openDaily();
+      final Future<void> minute = q.setTvTimeframe(ChartTimeframe.minute15);
+      expect(q.tvTimeframe, ChartTimeframe.minute15);
+      expect(q.tvPayloadTimeframe, ChartTimeframe.day1);
+      gated.respond('15m/300', 5290);
+      await minute;
+      expect(q.tvPayloadTimeframe, ChartTimeframe.minute15);
+
+      await q.setTvTimeframe(ChartTimeframe.day1); // dari cache
+      expect(q.tvPayloadTimeframe, ChartTimeframe.day1);
+    });
+
+    test('timeframe baru gagal dimuat: chart timeframe lama dibuang', () async {
+      await openDaily();
+      final Future<void> minute = q.setTvTimeframe(ChartTimeframe.minute15);
+      gated.fail('15m/300');
+      await minute;
+      expect(q.tvChartPayload, isNull);
+      expect(q.tvPayloadTimeframe, ChartTimeframe.minute15);
+      expect(q.errTv, isNotNull);
+      expect(q.loadingTv, isFalse);
+    });
+
+    test('timeframe yang sama gagal dimuat ulang: chart-nya tetap', () async {
+      final Future<void> daily = q.fetchTvCandles();
+      gated.respondEmpty('1d/480');
+      await daily;
+      final ChartPayload? shown = q.tvChartPayload;
+      expect(shown, isNotNull);
+
+      final Future<void> again = q.fetchTvCandles();
+      gated.fail('1d/480');
+      await again;
+      expect(q.tvChartPayload, same(shown));
+      expect(q.errTv, isNotNull);
     });
   });
 }

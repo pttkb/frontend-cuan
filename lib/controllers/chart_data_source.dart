@@ -18,6 +18,9 @@ abstract class ChartDataSource<P extends ChangeNotifier> implements Listenable {
   ChartTimeframe get timeframe;
   ChartPayload? get payload;
 
+  /// Timeframe [payload]: tertinggal dari [timeframe] selama timeframe baru dimuat.
+  ChartTimeframe get payloadTimeframe;
+
   /// Harga live terakhir dari WebSocket; null kalau belum ada.
   double? get liveLast;
 
@@ -57,6 +60,9 @@ class StockChartDataSource extends ChartDataSource<StockDetailProvider> {
   ChartPayload? get payload => provider.tvChartPayload;
 
   @override
+  ChartTimeframe get payloadTimeframe => provider.tvPayloadTimeframe;
+
+  @override
   double? get liveLast => provider.liveLast;
 
   @override
@@ -90,6 +96,9 @@ class IhsgChartDataSource extends ChartDataSource<StocksProvider> {
 
   @override
   ChartPayload? get payload => provider.tvChartPayload;
+
+  @override
+  ChartTimeframe get payloadTimeframe => provider.tvPayloadTimeframe;
 
   @override
   double? get liveLast => provider.ihsgLast;

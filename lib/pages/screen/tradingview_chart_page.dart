@@ -3,15 +3,18 @@ import 'package:cuan_app/components/chart_indicators_legend.dart';
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/chart_timeframe_sheet.dart';
 import 'package:cuan_app/components/chart_title.dart';
+import 'package:cuan_app/components/chart_veil.dart';
 import 'package:cuan_app/components/drawing_tools.dart';
 import 'package:cuan_app/components/indicator_settings_sheet.dart';
 import 'package:cuan_app/components/indicators_modal_sheet.dart';
+import 'package:cuan_app/components/retry_on_reconnect.dart';
 import 'package:cuan_app/components/tv_chart_widget.dart';
 import 'package:cuan_app/controllers/chart_data_source.dart';
 import 'package:cuan_app/controllers/chart_drawings_controller.dart';
 import 'package:cuan_app/controllers/chart_indicators_controller.dart';
 import 'package:cuan_app/data/model/active_chart_indicator.dart';
 import 'package:cuan_app/data/model/chart_timeframe.dart';
+import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/utils/live_bar.dart';
 import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:flutter/material.dart';
@@ -138,7 +141,7 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                   candles.isEmpty ||
                   !liveFitsLastBar(
                     barStart: candles.last.time,
-                    interval: source.timeframe.apiInterval,
+                    interval: source.payloadTimeframe.apiInterval,
                     stamp: liveStamp,
                     candlesAsOf: source.payload?.asOf,
                   )
@@ -152,7 +155,7 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                   volume: candles.last.volume,
                 );
 
-          return Column(
+          final Widget page = Column(
             children: [
               // Legend OHLCV live, update pas jari geser di chart
               Padding(
@@ -329,6 +332,13 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                           _indicators.plotValues.value = values,
                     ),
 
+                    Positioned.fill(
+                      child: ChartVeil(
+                        shown: candles.isEmpty ? null : source.payloadTimeframe,
+                        loading: source.loading,
+                      ),
+                    ),
+
                     // Belum ada candle: tampilkan status, jangan chart karangan.
                     if (candles.isEmpty)
                       Positioned.fill(
@@ -465,6 +475,12 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                 ),
               ),
             ],
+          );
+          return RetryOnReconnect(
+            connected: source.liveStatus == LiveStatus.connected,
+            failed: source.error != null,
+            onRetry: source.fetchCandles,
+            child: page,
           );
         },
       ),

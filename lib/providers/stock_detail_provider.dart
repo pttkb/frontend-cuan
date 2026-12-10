@@ -44,6 +44,10 @@ class StockDetailProvider extends ChangeNotifier {
   // State terpisah, JANGAN reuse `candles`/`candleInterval` yang dipakai chart inline
   ChartTimeframe tvTimeframe = ChartTimeframe.defaultTimeframe;
   ChartPayload? tvChartPayload;
+
+  /// Timeframe [tvChartPayload]: tertinggal dari [tvTimeframe] selama timeframe baru dimuat.
+  ChartTimeframe get tvPayloadTimeframe => _tvPayloadTimeframe ?? tvTimeframe;
+  ChartTimeframe? _tvPayloadTimeframe;
   bool loadingTv = false;
   String? errTv;
   String? _tvTicker;
@@ -199,16 +203,22 @@ class StockDetailProvider extends ChangeNotifier {
     await fetchTvCandles(ticker);
   }
 
+  /// Chart yang tampil di timeframe [tvTimeframe]; null = belum ada.
+  void _setTvPayload(ChartPayload? payload) {
+    tvChartPayload = payload;
+    _tvPayloadTimeframe = payload == null ? null : tvTimeframe;
+  }
+
   /// Payload dari [_tvCache] kalau masih segar; kalau tidak, ambil dari backend.
   Future<void> fetchTvCandles(String ticker) async {
     final ChartTimeframe timeframe = tvTimeframe;
     // Jangan tampilkan chart emiten sebelumnya selagi emiten baru dimuat.
-    if (_tvTicker != ticker) tvChartPayload = null;
+    if (_tvTicker != ticker) _setTvPayload(null);
     _tvTicker = ticker;
 
     final ChartPayload? cached = _tvCache.get(ticker, timeframe);
     if (cached != null) {
-      tvChartPayload = cached;
+      _setTvPayload(cached);
       loadingTv = false;
       errTv = null;
       notifyListeners();
@@ -232,7 +242,9 @@ class StockDetailProvider extends ChangeNotifier {
     }
     // User sudah pindah timeframe/emiten: hasil ini cukup masuk cache.
     if (ticker != _tvTicker || timeframe != tvTimeframe) return;
-    tvChartPayload = payload ?? tvChartPayload;
+    // Gagal pindah timeframe: chart lama jangan tampil di bawah pilihan yang baru. Gagal memuat
+    // ulang timeframe yang sama: chart lama tetap.
+    if (payload != null || _tvPayloadTimeframe != timeframe) _setTvPayload(payload);
     errTv = error;
     loadingTv = false;
     notifyListeners();
