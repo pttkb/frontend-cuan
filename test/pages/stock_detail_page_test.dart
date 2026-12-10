@@ -5,9 +5,11 @@ import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/price_change.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
 import 'package:cuan_app/data/model/dividend_item.dart';
+import 'package:cuan_app/data/model/foreign_flow.dart';
 import 'package:cuan_app/data/model/key_stats_latest.dart';
 import 'package:cuan_app/data/model/ratio_item.dart';
 import 'package:cuan_app/data/model/stock_detail.dart';
@@ -50,6 +52,12 @@ class _FakeStocks implements StocksService {
 
   /// Berapa kali daftar broker diminta.
   int brokerListRequests = 0;
+
+  /// Ringkasan broker dijawab kosong.
+  bool noBrokerRows = false;
+
+  /// Berapa kali seri Foreign Flow diminta.
+  int foreignFlowRequests = 0;
 
   Future<void> _answer() async {
     final bool fail = down;
@@ -105,6 +113,7 @@ class _FakeStocks implements StocksService {
     int limit = 300,
   }) async {
     await _answer();
+    if (noBrokerRows) return <BrokerSummaryRow>[];
     return <BrokerSummaryRow>[
       BrokerSummaryRow(
         tradeDate: DateTime(2026, 12, 9),
@@ -118,6 +127,12 @@ class _FakeStocks implements StocksService {
         sAvg: 99,
       ),
     ];
+  }
+
+  @override
+  Future<ForeignFlowSeries> fetchForeignFlow(String ticker) {
+    foreignFlowRequests++;
+    return Completer<ForeignFlowSeries>().future;
   }
 
   @override
@@ -154,6 +169,9 @@ class _Env {
   final FakeConnector connect = FakeConnector();
   final _FakeStocks api = _FakeStocks();
   final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+
+  /// Rute bernama yang dibuka dari halaman, berurutan.
+  final List<RouteSettings> named = <RouteSettings>[];
   late final StockDetailProvider detail = StockDetailProvider(
     api,
     openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
@@ -180,6 +198,13 @@ class _Env {
           navigatorKey: nav,
           theme: theme ?? AppTheme.light,
           home: const Scaffold(body: Text('beranda')),
+          onGenerateRoute: (RouteSettings settings) {
+            named.add(settings);
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => const Scaffold(body: Text('halaman lain')),
+            );
+          },
         ),
       ),
     );
@@ -603,6 +628,52 @@ void main() {
 
       await env.stop(t);
     });
+  });
+
+  group('tab Informasi Broker: pintu ke Foreign Flow', () {
+    for (final (String label, void Function(_FakeStocks api) prepare)
+        in <(String, void Function(_FakeStocks))>[
+          ('termuat', (_FakeStocks api) {}),
+          ('kosong', (_FakeStocks api) => api.noBrokerRows = true),
+          ('gagal', (_FakeStocks api) => api.down = true),
+          ('masih dimuat', (_FakeStocks api) => api.hold = Completer<void>()),
+        ]) {
+      testWidgets('ringkasan broker $label: barisnya tampil dan membuka saham ini', (t) async {
+        final _Env env = _Env();
+        await env.start(t);
+        t.view.physicalSize = const Size(1500, 2400); // huruf tes lebih lebar dari huruf app
+        env.push();
+        await _frames(t, const Duration(seconds: 1));
+        env.connect.last.accept();
+        await _frames(t, const Duration(seconds: 1));
+        prepare(env.api);
+        await t.tap(find.text('Informasi Broker'));
+        await _frames(t, const Duration(seconds: 1));
+
+        expect(find.text('Foreign Flow'), findsOneWidget);
+        expect(find.text('Net beli dan jual asing per hari'), findsOneWidget);
+        // Di atas ringkasan broker.
+        expect(
+          t.getTopLeft(find.text('Foreign Flow')).dy,
+          lessThan(t.getTopLeft(find.text('Broker Summary')).dy),
+        );
+        expect(env.named, isEmpty);
+
+        await t.tap(find.text('Net beli dan jual asing per hari'));
+        await _frames(t, const Duration(seconds: 1));
+        expect(env.named.single.name, AppRoutes.foreignFlow);
+        expect(env.named.single.arguments, <String, dynamic>{
+          'ticker': 'BBCA',
+          'companyName': 'Bank Central Asia',
+        });
+        // Tab ini sendiri tidak meminta data Foreign Flow: itu urusan halamannya.
+        expect(env.api.foreignFlowRequests, 0);
+        expect(t.takeException(), isNull);
+
+        env.api.hold?.complete();
+        await env.stop(t);
+      });
+    }
   });
 
   testWidgets('tersambung selagi muatan pertama ditunggu, lalu muatan itu gagal: dimuat ulang', (t) async {

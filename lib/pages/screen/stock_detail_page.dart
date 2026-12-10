@@ -705,6 +705,56 @@ class _StockHeader extends StatelessWidget {
 /* ---------- Chart, Segmented, Tabs ---------- */
 
 /* ===================== BROKER TAB ===================== */
+
+/// Pintu ke halaman Foreign Flow. Tidak memanggil server: datanya dimuat halaman itu sendiri.
+class _ForeignFlowEntry extends StatelessWidget {
+  const _ForeignFlowEntry({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    final TextTheme t = Theme.of(context).textTheme;
+    final BorderRadius radius = BorderRadius.circular(12);
+    return Material(
+      color: cs.surfaceContainerHighest.withValues(alpha: .35),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: cs.outline.withValues(alpha: .15)),
+      ),
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.bar_chart_rounded, color: cs.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('Foreign Flow', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Net beli dan jual asing per hari',
+                      style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BrokerTab extends StatefulWidget {
   const _BrokerTab({Key? key}) : super(key: key);
   @override
@@ -981,6 +1031,18 @@ class _BrokerTabState extends State<_BrokerTab> {
           nested: true,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           children: [
+            _ForeignFlowEntry(
+              onTap: () => Navigator.pushNamed(
+                context,
+                AppRoutes.foreignFlow,
+                arguments: <String, dynamic>{
+                  'ticker': _ticker,
+                  'companyName':
+                      context.findAncestorWidgetOfExactType<StockDetailPage>()?.company ?? '',
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
             // ===== Baris: "Broker Summary" (teks statis) di kiri, "Lihat Daftar Broker" + tanggal di kanan =====
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
