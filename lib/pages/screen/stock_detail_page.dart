@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/price_change.dart';
 import 'package:cuan_app/utils/price_freshness.dart';
@@ -1511,9 +1512,12 @@ class _CandleChartCard extends StatefulWidget {
 class _CandleChartCardState extends State<_CandleChartCard> {
   late final TrackballBehavior _trackball;
   late final ZoomPanBehavior _zoomPan;
-  int? _selectedIndex;
+
+  /// Candle yang sedang ditahan. Chart yang digambar ulang membuang garis tegaknya, jadi selama
+  /// ditahan kartunya ([_card]) tidak dibangun ulang, juga saat harga live masuk.
+  final ValueNotifier<int?> _held = ValueNotifier<int?>(null);
+  Widget? _card;
   bool _boxOnRight = false;
-  Timer? _resetTimer;
   List<CandleItem> _lastRaw = [];
   bool _lastIsIntraday = false;
 
@@ -1527,16 +1531,9 @@ class _CandleChartCardState extends State<_CandleChartCard> {
       enable: true,
       activationMode: ActivationMode.longPress,
       lineType: TrackballLineType.vertical,
-      lineColor: Colors.grey.withOpacity(.6),
-      lineWidth: 1,
+      lineColor: Colors.grey,
+      lineDashArray: const <double>[4, 4],
       tooltipSettings: const InteractiveTooltip(enable: false),
-      markerSettings: const TrackballMarkerSettings(
-        markerVisibility: TrackballVisibilityMode.visible,
-        height: 10,
-        width: 10,
-        borderWidth: 2,
-        color: Colors.white,
-      ),
     );
     _zoomPan = ZoomPanBehavior(
       enablePinching: true,
@@ -1547,15 +1544,13 @@ class _CandleChartCardState extends State<_CandleChartCard> {
 
   @override
   void dispose() {
-    _resetTimer?.cancel();
+    _held.dispose();
     super.dispose();
   }
 
-  void _scheduleReset() {
-    _resetTimer?.cancel();
-    _resetTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _selectedIndex = null);
-    });
+  /// Jari dilepas dari chart: kotak infonya hilang bersama garisnya, harganya kembali yang terbaru.
+  void _hideDetail(PointerEvent _) {
+    if (_held.value != null) setState(() => _held.value = null);
   }
 
   String _fmtVolume(num? v) {
@@ -1701,6 +1696,15 @@ class _CandleChartCardState extends State<_CandleChartCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_card == null || _held.value == null) _card = _buildCard(context);
+    return Listener(
+      onPointerUp: _hideDetail,
+      onPointerCancel: _hideDetail,
+      child: _card,
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final market = MarketColors.of(context);
     final upColor = market.up;
@@ -2135,13 +2139,9 @@ class _CandleChartCardState extends State<_CandleChartCard> {
 
                       final i = info.dataPointIndex;
                       if (i != null && i >= 0 && i < raw.length) {
-                        debugPrint('  -> setState _selectedIndex = $i');
-                        setState(() {
-                          _selectedIndex = i;
-                          // kalau candle di paruh KIRI layar → box tampil di KANAN, dan sebaliknya
-                          _boxOnRight = i < (_shown!.first + _shown!.last) / 2;
-                        });
-                        _scheduleReset();
+                        // kalau candle di paruh KIRI layar → box tampil di KANAN, dan sebaliknya
+                        _boxOnRight = i < (_shown!.first + _shown!.last) / 2;
+                        _held.value = i;
                       } else {
                         debugPrint('  -> SKIP (i out of range or null)');
                       }
@@ -2154,94 +2154,41 @@ class _CandleChartCardState extends State<_CandleChartCard> {
             ),
           ),
           // 👇 BOX INFO OHLCV MANUAL (pengganti builder trackball)
-          if (_selectedIndex != null &&
-              _selectedIndex! >= 0 &&
-              _selectedIndex! < _lastRaw.length)
-            Positioned(
-              top: 8,
-              left: _boxOnRight ? null : 12,
-              right: _boxOnRight ? 12 : null,
-              child: IgnorePointer(
-                child: Builder(
-                  builder: (context) {
-                    final cur = _lastRaw[_selectedIndex!];
-                    // Candle menit = waktu sungguhan, ditampilkan dalam WIB. Candle harian ke atas =
-                    // tanggal bursa tanpa zona, dipakai apa adanya.
-                    final dateLabel = _lastIsIntraday
-                        ? DateFormat(
-                            'dd MMM yyyy, HH:mm',
-                          ).format(toWib(cur.ts))
-                        : DateFormat('dd MMM yyyy').format(cur.ts);
+          ValueListenableBuilder<int?>(
+            valueListenable: _held,
+            builder: (context, index, _) {
+              if (index == null || index >= _lastRaw.length) {
+                return const SizedBox.shrink();
+              }
+              final cur = _lastRaw[index];
+              // Candle menit = waktu sungguhan, ditampilkan dalam WIB. Candle harian ke atas =
+              // tanggal bursa tanpa zona, dipakai apa adanya.
+              final dateLabel = _lastIsIntraday
+                  ? DateFormat('dd MMM yyyy, HH:mm').format(toWib(cur.ts))
+                  : DateFormat('dd MMM yyyy').format(cur.ts);
 
-                    Widget row(String k, String v, {Color? color}) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1.5),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 48,
-                            child: Text(
-                              k,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            v,
-                            style: TextStyle(
-                              color: color ?? Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black87,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black38,
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            dateLabel,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          // High/Low bukan naik/turun: tanpa warna.
-                          row('High', _fmtNum(cur.high)),
-                          row('Low', _fmtNum(cur.low)),
-                          row('Open', _fmtNum(cur.open)),
-                          row('Close', _fmtNum(cur.close)),
-                          row('Volume', _fmtVolume(cur.volume)),
-                        ],
-                      ),
-                    );
-                  },
+              // High/Low bukan naik/turun: tanpa warna.
+              ChartDetailRow row(String label, String value) =>
+                  (label: label, value: value, marker: null);
+              return Positioned(
+                top: 8,
+                left: _boxOnRight ? null : 12,
+                right: _boxOnRight ? 12 : null,
+                child: IgnorePointer(
+                  child: ChartDetailBox(
+                    title: dateLabel,
+                    rows: <ChartDetailRow>[
+                      row('High', _fmtNum(cur.high)),
+                      row('Low', _fmtNum(cur.low)),
+                      row('Open', _fmtNum(cur.open)),
+                      row('Close', _fmtNum(cur.close)),
+                      row('Volume', _fmtVolume(cur.volume)),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
+          ),
           if (widget.showRSI)
             const Positioned(
               left: 18,

@@ -24,6 +24,7 @@ import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
 import 'package:cuan_app/utils/price_scale.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
@@ -296,13 +297,19 @@ Map<String, double> _layers(WidgetTester t) {
 }
 
 /// Tahan candle paling kanan (atau di [fromRight] piksel dari tepi kanan chart) sampai kotak infonya
-/// muncul.
-Future<void> _holdLastCandle(WidgetTester t, {double fromRight = 60}) async {
+/// muncul. Jarinya masih menempel.
+Future<TestGesture> _holdLastCandle(WidgetTester t, {double fromRight = 60}) async {
   final Rect chart = t.getRect(find.byType(SfCartesianChart));
   final TestGesture finger = await t.startGesture(chart.centerRight - Offset(fromRight, 0));
   await _frames(t, const Duration(seconds: 1));
-  await finger.up();
-  await t.pump();
+  return finger;
+}
+
+/// Harga tutup candle paling baru yang digambar chart.
+num? _lastClose(WidgetTester t) {
+  final SfCartesianChart chart = t.widget<SfCartesianChart>(find.byType(SfCartesianChart));
+  final CandleSeries<CandleItem, num> candles = chart.series.whereType<CandleSeries<CandleItem, num>>().first;
+  return candles.dataSource!.last.close;
 }
 
 /// Candle [interval] sampai Desember 2026, satu per harga tutup di [closes] (yang terakhir paling
@@ -925,8 +932,10 @@ void main() {
     env.push();
     await _frames(t, const Duration(seconds: 1));
 
-    await _holdLastCandle(t);
+    final TestGesture finger = await _holdLastCandle(t);
     expect(find.text('09 Dec 2026'), findsOneWidget);
+    await finger.up();
+    await t.pump();
 
     await t.tap(find.text('5m'));
     await _frames(t, const Duration(seconds: 1));
@@ -935,6 +944,63 @@ void main() {
 
     await env.stop(t);
   });
+
+  for (final (String mode, ThemeData theme) in <(String, ThemeData)>[
+    ('terang', AppTheme.light),
+    ('gelap', AppTheme.dark),
+  ]) {
+    testWidgets('kotak info chart, mode $mode: ikut digeser, hilang saat jari dilepas', (t) async {
+      final _Env env = _Env();
+      env.api.candles = <String, List<CandleItem>>{
+        '1d': _candles(<String>['2026-12-07T00:00:00', '2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      };
+      await env.start(t, theme: theme);
+      env.push();
+      await _frames(t, const Duration(seconds: 1));
+
+      final TestGesture finger = await _holdLastCandle(t);
+      final Finder date = find.text('09 Dec 2026');
+      final BoxDecoration box =
+          t.widget<Container>(find.ancestor(of: date, matching: find.byType(Container)).first).decoration!
+              as BoxDecoration;
+      final Brightness background = ThemeData.estimateBrightnessForColor(box.color!.withValues(alpha: 1));
+      expect(background, theme.brightness, reason: 'warna kotak ikut mode');
+      for (final String text in <String>['09 Dec 2026', 'Volume']) {
+        final Color? ink = t
+            .renderObject<RenderParagraph>(find.descendant(of: find.text(text), matching: find.byType(RichText)))
+            .text
+            .style
+            ?.color;
+        expect(ThemeData.estimateBrightnessForColor(ink!), isNot(background), reason: '"$text" terbaca');
+      }
+
+      final TrackballBehavior hold = t
+          .widget<SfCartesianChart>(find.byType(SfCartesianChart))
+          .trackballBehavior!;
+      expect(hold.chartPointInfo, isNotEmpty, reason: 'garis tegaknya tetap tampil');
+
+      await finger.moveBy(const Offset(-150, 0));
+      await t.pump();
+      expect(date, findsNothing);
+      expect(find.text('08 Dec 2026'), findsOneWidget);
+      expect(hold.chartPointInfo, isNotEmpty, reason: 'garis tegaknya tetap tampil');
+
+      env.connect.last.accept();
+      env.tick(1010, 20, 2.02, date: '2026-12-09');
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.text('08 Dec 2026'), findsOneWidget);
+      expect(hold.chartPointInfo, isNotEmpty, reason: 'harga live masuk: garisnya tidak hilang');
+
+      await finger.up();
+      await _frames(t, const Duration(milliseconds: 100));
+      expect(hold.chartPointInfo, isEmpty);
+      expect(_lastClose(t), 1010, reason: 'harga live yang masuk selama ditahan');
+      expect(find.text('08 Dec 2026'), findsNothing);
+      expect(find.text('Volume'), findsNothing);
+
+      await env.stop(t);
+    });
+  }
 
   group('skala chart mengikuti candle yang tampil', () {
     /// Detail saham yang candle 1D-nya [closes], lalu tombol indikator [tap] diketuk (MA dan VOL

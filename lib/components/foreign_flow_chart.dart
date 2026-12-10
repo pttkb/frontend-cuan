@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/utils/foreign_flow_view.dart';
 import 'package:cuan_app/utils/number_format.dart';
@@ -142,7 +143,7 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
 String _money(num value, {int decimals = 1}) =>
     formatRupiahCompact(value, decimals: decimals).replaceFirst('Rp ', '');
 
-/// Kotak rincian satu hari saat grafik ditahan: tanggal, harga penutupan, dan net asing.
+/// Rincian satu hari saat grafik ditahan: tanggal, harga penutupan, dan net asing.
 class _PointDetail extends StatelessWidget {
   const _PointDetail(this.point);
 
@@ -150,49 +151,25 @@ class _PointDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme cs = theme.colorScheme;
     final MarketColors market = MarketColors.of(context);
     final bool buy = point.net >= 0;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: cs.surface.withValues(alpha: .95),
-        border: Border.all(color: cs.outline.withValues(alpha: .3)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: IntrinsicWidth(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: <Widget>[
-            Text(
-              DateFormat('dd MMM yy').format(point.date),
-              style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            if (point.close case final double close)
-              _row(theme, 'Harga', cs.onSurface.withValues(alpha: .8), formatPriceFull(close)),
-            _row(
-              theme,
-              buy ? 'Net F Buy' : 'Net F Sell',
-              buy ? market.up : market.down,
-              _money(point.net, decimals: 2),
-            ),
-          ],
+    return ChartDetailBox(
+      title: DateFormat('dd MMM yy').format(point.date),
+      rows: <ChartDetailRow>[
+        if (point.close case final double close)
+          (
+            label: 'Harga',
+            value: formatPriceFull(close),
+            marker: Theme.of(context).colorScheme.onSurface.withValues(alpha: .8),
+          ),
+        (
+          label: buy ? 'Net F Buy' : 'Net F Sell',
+          value: _money(point.net, decimals: 2),
+          marker: buy ? market.up : market.down,
         ),
-      ),
+      ],
     );
   }
-
-  Widget _row(ThemeData theme, String label, Color color, String value) => Row(
-    children: <Widget>[
-      _Legend(label: label, color: color),
-      const SizedBox(width: 16),
-      const Spacer(),
-      Text(value, style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600)),
-    ],
-  );
 }
 
 class _Legend extends StatelessWidget {
