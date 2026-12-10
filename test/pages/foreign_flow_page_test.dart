@@ -363,6 +363,30 @@ void main() {
       expect(svc.series, hasLength(1));
     });
 
+    testWidgets('pilih tanggal jauh di bawah tabel: halaman bergulir ke kartu', (WidgetTester t) async {
+      // Ukuran HP: kartu sudah tidak terlihat saat tabel terlihat.
+      final _FakeStocks svc = await _loaded(t, size: const Size(360, 800));
+      await t.scrollUntilVisible(
+        _row('2026-11-20'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.ensureVisible(_row('2026-11-20'));
+      await t.pumpAndSettle();
+      expect(_card, findsNothing);
+
+      await t.tap(_row('2026-11-20'));
+      await t.pump();
+      svc.days.last.complete(_daySell(DateTime(2026, 11, 20)));
+      await t.pumpAndSettle();
+
+      expect(svc.dayDates.last, DateTime(2026, 11, 20));
+      expect(_inCard('20 Nov 26'), findsOneWidget);
+      final double top = t.getTopLeft(_card).dy;
+      expect(top, inInclusiveRange(0, 200), reason: 'kartu di puncak layar');
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('tanggal yang sedang dimuat tidak diminta dua kali', (WidgetTester t) async {
       final _FakeStocks svc = await _loaded(t);
 
@@ -1080,6 +1104,52 @@ void main() {
       await t.tapAt(t.getCenter(find.byType(SfCartesianChart)));
       await t.pumpAndSettle();
 
+      expect(selected, <DateTime>[DateTime(2026, 12, 8)]);
+    });
+
+    testWidgets('menggulir halaman dengan jari di atas batang tidak memilih tanggal', (
+      WidgetTester t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(400, 600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final ScrollController scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final List<DateTime> selected = <DateTime>[];
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: scroll,
+              child: Column(
+                children: <Widget>[
+                  const SizedBox(height: 200),
+                  ForeignFlowChart(points: points(<double>[-100, 300, -100]), onSelect: selected.add),
+                  const SizedBox(height: 1500),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      TestGesture finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      for (int i = 0; i < 8; i++) {
+        await finger.moveBy(const Offset(0, -20));
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      await t.pump(const Duration(milliseconds: 200));
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(scroll.offset, greaterThan(100));
+      expect(selected, isEmpty); // tiap tanggal yang terpilih berarti 1-2 hit Invezgo
+
+      // Jari yang bergeser sedikit tetap dihitung ketukan.
+      finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      await finger.moveBy(const Offset(0, -4));
+      await t.pump(const Duration(milliseconds: 16));
+      await finger.up();
+      await t.pumpAndSettle();
       expect(selected, <DateTime>[DateTime(2026, 12, 8)]);
     });
 

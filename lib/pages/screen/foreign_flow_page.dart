@@ -46,6 +46,14 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
   final Map<DateTime, String> _dayErrors = <DateTime, String>{};
   final Set<DateTime> _dayLoading = <DateTime>{};
 
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -123,6 +131,22 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
     if (!_byDate.containsKey(date)) return;
     setState(() => _selected = date);
     _loadDay(date);
+    _showCard();
+  }
+
+  /// Kartu ada di puncak halaman, biasanya sudah tergulir keluar layar saat tabel terlihat: kembali
+  /// ke sana supaya rincian tanggal yang baru dipilih langsung tampak.
+  void _showCard() {
+    if (!_scroll.hasClients || _scroll.offset <= 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   static String _footer(DateTime? asOf) {
@@ -190,6 +214,7 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
         '${dateFormat.format(series.lastDay)}';
 
     return CustomScrollView(
+      controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: <Widget>[
         SliverPadding(
