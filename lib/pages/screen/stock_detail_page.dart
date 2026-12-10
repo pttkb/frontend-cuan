@@ -3,6 +3,7 @@ import 'package:cuan_app/components/price_change.dart';
 import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/data/core/api_error.dart';
+import 'package:cuan_app/data/services/live_socket.dart';
 import 'dart:async';
 import 'package:cuan_app/config/app_config.dart';
 import 'package:cuan_app/utils/price_scale.dart';
@@ -13,6 +14,8 @@ import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/chart_status_view.dart';
+import 'package:cuan_app/components/retry_on_reconnect.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/watch_star.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
@@ -65,6 +68,10 @@ class _StockDetailPageState extends State<StockDetailPage> {
   /// (yang meredup) tetap dibingkai sesuai datanya sendiri.
   int _chartRangeIndex = 5;
 
+  /// Muatan pertama belum selesai: kerangka halaman tampil. Muat ulang sesudah itu hanya mengganti
+  /// bagian chart, jadi harga di header tetap terlihat.
+  bool _firstLoad = true;
+
   bool _isCandle = true;
   // final Set<String> _overlaySet = {'MA', 'EMA', 'BOLL'};
   // final Set<String> _subSet = {'VOL', 'RSI', 'MACD'};
@@ -81,14 +88,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
     _detailProvider.beginVisit(widget.ticker);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final initialInterval = _intervalForLabel(_ranges[_rangeIndex]);
-      final initialLimit = _limitForLabel(_ranges[_rangeIndex]);
-
-      context.read<StockDetailProvider>().loadAll(
-        widget.ticker,
-        candleInterval: initialInterval,
-        candleLimit: initialLimit,
-      );
+      _load();
 
       final wsBaseUrl = AppConfig.wsBaseUrl;
       context.read<StockDetailProvider>().startLive(
@@ -98,6 +98,19 @@ class _StockDetailPageState extends State<StockDetailPage> {
       );
       context.read<StocksProvider>().fetchWatchlist();
     });
+  }
+
+  /// Muat semua data saham ini, candle-nya sesuai timeframe yang sedang dipilih.
+  Future<void> _load() async {
+    final int range = _rangeIndex;
+    await _detailProvider.loadAll(
+      widget.ticker,
+      candleInterval: _intervalForLabel(_ranges[range]),
+      candleLimit: _limitForLabel(_ranges[range]),
+    );
+    if (!mounted) return;
+    if (_firstLoad) setState(() => _firstLoad = false);
+    _chartShows(range);
   }
 
   /// Scroll luar NestedScrollView (header harga + chart).
@@ -183,6 +196,8 @@ class _StockDetailPageState extends State<StockDetailPage> {
         outer: _outer,
         child: Consumer<StockDetailProvider>(
           builder: (_, p, __) {
+            final bool mine =
+                p.currentTicker?.toUpperCase() == widget.ticker.toUpperCase();
             // Abaikan data milik ticker lain (provider dipakai bersama).
             final d =
                 p.detail?.ticker.toUpperCase() == widget.ticker.toUpperCase()
@@ -210,7 +225,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
             final open = d?.openPrice;
             final high = d?.highPrice;
             final low = d?.lowPrice;
-            return Scaffold(
+            final Widget page = Scaffold(
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
                 elevation: 0,
@@ -301,11 +316,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
               // ticker sebelumnya tidak sempat tampil. Begitu data siap,
               // skeleton memudar silang ke halaman asli.
               body: LoadingFade(
-                loading:
-                    d == null &&
-                    (p.loading ||
-                        p.currentTicker?.toUpperCase() !=
-                            widget.ticker.toUpperCase()),
+                loading: d == null && (_firstLoad || !mine),
                 skeleton: const StockDetailSkeleton(),
                 content: (context) => NestedScrollView(
                   controller: _outer,
@@ -348,6 +359,12 @@ class _StockDetailPageState extends State<StockDetailPage> {
                               selectedIndex: _rangeIndex,
                               onSelected: (i) {
                                 setState(() => _rangeIndex = i);
+                                // Data sahamnya sendiri belum termuat (dibuka
+                                // saat putus): sekalian muat semuanya.
+                                if (d == null) {
+                                  _load();
+                                  return;
+                                }
                                 final interval = _intervalForLabel(_ranges[i]);
                                 final limit = _limitForLabel(_ranges[i]);
                                 context
@@ -393,28 +410,19 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                   );
                                 }
 
-                                // kalau candle belum ada:
-                                if (p.loading) {
-                                  return Card(
-                                    elevation: 0,
-                                    color: cs.surface,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: const ChartSkeleton(height: 220),
-                                  );
-                                }
-
+                                // Candle belum ada: sedang dimuat, gagal, atau memang kosong.
                                 return Card(
                                   elevation: 0,
                                   color: cs.surface,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
-                                  child: const SizedBox(
+                                  child: SizedBox(
                                     height: 220,
-                                    child: Center(
-                                      child: Text('Belum ada data chart'),
+                                    child: ChartStatusView(
+                                      loading: p.loading,
+                                      error: p.error,
+                                      onRetry: _load,
                                     ),
                                   ),
                                 );
@@ -494,6 +502,12 @@ class _StockDetailPageState extends State<StockDetailPage> {
                   ),
                 ),
               ),
+            );
+            return RetryOnReconnect(
+              connected: p.liveStatus == LiveStatus.connected,
+              failed: mine && p.error != null,
+              onRetry: _load,
+              child: page,
             );
           },
         ),
@@ -796,6 +810,12 @@ class _BrokerTabState extends State<_BrokerTab> {
     await f;
   }
 
+  /// Tersambung lagi sesudah gagal memuat.
+  void _retry() {
+    _refresh().ignore(); // kalau gagal lagi, pesannya sudah ditampilkan FutureBuilder
+    _warmBrokerCategories();
+  }
+
   DateTime get _effectiveDate =>
       // _tradeDate ?? DateTime.now().subtract(const Duration(days: 1));
       _resolvedDate ?? _tradeDate ?? DateTime.now();
@@ -959,7 +979,7 @@ class _BrokerTabState extends State<_BrokerTab> {
         final error = snap.hasError;
         final rows = snap.data ?? const <BrokerSummaryRow>[];
 
-        return TabListView(
+        final Widget content = TabListView(
           nested: true,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           children: [
@@ -1021,6 +1041,18 @@ class _BrokerTabState extends State<_BrokerTab> {
               onRetry: _refresh,
             ),
           ],
+        );
+        // Selector, bukan context.select: ganti status koneksi tidak boleh
+        // memanggil didChangeDependencies di atas (memuat daftar broker lagi).
+        return Selector<StockDetailProvider, bool>(
+          selector: (_, p) => p.liveStatus == LiveStatus.connected,
+          builder: (_, connected, child) => RetryOnReconnect(
+            connected: connected,
+            failed: error && !loading,
+            onRetry: _retry,
+            child: child!,
+          ),
+          child: content,
         );
       },
     );

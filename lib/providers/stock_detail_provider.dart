@@ -72,6 +72,7 @@ class StockDetailProvider extends ChangeNotifier {
   }) async {
     final seq = ++_loadSeq;
     if (withCandles) _candleSeq++;
+    final candleSeq = _candleSeq;
 
     if (!_sameTicker(_ticker, ticker)) {
       // Ticker berganti: jangan biarkan nama, harga, chart ticker lama tampil
@@ -123,7 +124,8 @@ class StockDetailProvider extends ChangeNotifier {
 
       detail = futures[0] as StockDetail;
       final CandlePayload? loaded = futures[1] as CandlePayload?;
-      if (loaded != null) {
+      // Timeframe diganti selagi memuat: candle yang dipilih user yang dipakai.
+      if (loaded != null && candleSeq == _candleSeq) {
         candles = loaded.candles;
         candlesAsOf = loaded.asOf;
         _candleInterval = candleInterval;
@@ -156,6 +158,7 @@ class StockDetailProvider extends ChangeNotifier {
     final seq = ++_candleSeq;
 
     loading = true;
+    error = null;
     notifyListeners();
 
     try {

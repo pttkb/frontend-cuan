@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:cuan_app/components/price_change.dart';
+import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
 import 'package:cuan_app/data/model/dividend_item.dart';
 import 'package:cuan_app/data/model/key_stats_latest.dart';
@@ -31,9 +35,28 @@ class _FakeStocks implements StocksService {
   /// Candle per timeframe ("1d", "5m"); yang tidak ada = chart kosong.
   Map<String, List<CandleItem>> candles = <String, List<CandleItem>>{};
 
+  /// Diisi: jawaban menggantung sampai ini selesai. Gagal atau tidaknya ikut [down] saat diminta.
+  Completer<void>? hold;
+
+  /// Saham yang diminta, berurutan.
+  final List<String> detailRequests = <String>[];
+
+  /// Timeframe yang diminta, berurutan.
+  final List<String> candleRequests = <String>[];
+
+  /// Berapa kali daftar broker diminta.
+  int brokerListRequests = 0;
+
+  Future<void> _answer() async {
+    final bool fail = down;
+    await hold?.future;
+    if (fail) throw Exception('offline');
+  }
+
   @override
   Future<StockDetail> getDetail(String ticker) async {
-    if (down) throw Exception('offline');
+    detailRequests.add(ticker);
+    await _answer();
     return StockDetail(
       ticker: ticker,
       companyName: companyName ?? ticker,
@@ -45,7 +68,8 @@ class _FakeStocks implements StocksService {
   @override
   Future<CandlePayload> getCandlePayload(String ticker,
       {String interval = '1d', int limit = 300}) async {
-    if (down) throw Exception('offline');
+    candleRequests.add(interval);
+    await _answer();
     return CandlePayload(candles[interval] ?? const <CandleItem>[]);
   }
 
@@ -66,6 +90,45 @@ class _FakeStocks implements StocksService {
 
   @override
   Future<List<StockListItem>> list({String? filter, int limit = 10}) async => <StockListItem>[];
+
+  @override
+  Future<List<BrokerSummaryRow>> fetchBrokerSummary(
+    String ticker, {
+    DateTime? tradeDate,
+    String investor = 'all',
+    String brokerType = 'all',
+    bool net = false,
+    int limit = 300,
+  }) async {
+    await _answer();
+    return <BrokerSummaryRow>[
+      BrokerSummaryRow(
+        tradeDate: DateTime(2026, 12, 9),
+        buyerCode: 'YP',
+        sellerCode: 'BK',
+        bVal: 1000,
+        bLot: 10,
+        bAvg: 100,
+        sVal: 900,
+        sLot: 9,
+        sAvg: 99,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> listBrokers({
+    String? category,
+    String? q,
+    int limit = 500,
+    int offset = 0,
+  }) async {
+    brokerListRequests++;
+    await _answer();
+    return <Map<String, dynamic>>[
+      <String, dynamic>{'code': 'YP', 'category': 'local'},
+    ];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -105,6 +168,7 @@ class _Env {
     await t.pumpWidget(
       MultiProvider(
         providers: [
+          Provider<StocksService>.value(value: api),
           ChangeNotifierProvider<StockDetailProvider>.value(value: detail),
           ChangeNotifierProvider<StocksProvider>.value(value: stocks),
         ],
@@ -124,10 +188,12 @@ class _Env {
   );
 
   /// Detail BBCA dari daftar yang menampilkan Rp 905, turun 15 (-1,63%).
-  Route<void> bbca() => MaterialPageRoute<void>(
-    builder: (_) => const StockDetailPage(
-      ticker: 'BBCA',
-      company: 'Bank Central Asia',
+  Route<void> bbca() => stock('BBCA', 'Bank Central Asia');
+
+  Route<void> stock(String ticker, String company) => MaterialPageRoute<void>(
+    builder: (_) => StockDetailPage(
+      ticker: ticker,
+      company: company,
       price: 905,
       change: -15,
       changePct: -1.63,
@@ -135,6 +201,22 @@ class _Env {
   );
 
   void push() => nav.currentState!.push(bbca());
+
+  /// Detail BBCA dibuka selagi backend dan harga live tidak terjangkau.
+  Future<void> openOffline(WidgetTester t) async {
+    api
+      ..down = true
+      ..candles = <String, List<CandleItem>>{
+        '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+        '5m': _candles(<String>['2026-12-09T09:40:00+07:00', '2026-12-09T09:45:00+07:00']),
+      };
+    await start(t);
+    push();
+    await _frames(t, const Duration(seconds: 1));
+    connect.last.failConnect();
+    await _frames(t, const Duration(seconds: 6));
+    expect(find.text('Menyambung ulang…'), findsOneWidget);
+  }
 
   /// Kunjungan pertama: tersambung, harga live Rp 1.010, lalu kembali ke daftar.
   Future<void> firstVisit(WidgetTester t) async {
@@ -274,6 +356,190 @@ void main() {
     await _frames(t, const Duration(seconds: 31));
     expect(find.text('Data terakhir Sel, 8 Des'), findsOneWidget);
     expect(t.getSize(find.text('Bank Central Asia')).width, width);
+
+    await env.stop(t);
+  });
+
+  group('dibuka tanpa sinyal', () {
+    testWidgets('chart bilang gagal, bukan "belum ada data"; Coba lagi memuat semuanya', (t) async {
+      final _Env env = _Env();
+      await env.openOffline(t);
+      expect(find.text('Chart gagal dimuat'), findsOneWidget);
+      expect(find.text('Belum ada data chart'), findsNothing);
+      expect(find.text('-'), findsNWidgets(4), reason: 'Ringkasan belum ada isinya');
+
+      env.api
+        ..down = false
+        ..hold = Completer<void>();
+      await t.tap(find.text('Coba lagi'));
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.byType(StockDetailSkeleton), findsNothing, reason: 'selagi menunggu, hanya chart yang memuat');
+      expect(find.byType(ChartSkeleton), findsOneWidget);
+      expect(find.text('905'), findsOneWidget);
+
+      env.api.hold!.complete();
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.byType(SfCartesianChart), findsOneWidget);
+      expect(find.text('-'), findsNothing);
+
+      await env.stop(t);
+    });
+
+    testWidgets('tersambung lagi: halaman terisi sendiri', (t) async {
+      final _Env env = _Env();
+      await env.openOffline(t);
+
+      env.api.down = false;
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.byType(SfCartesianChart), findsOneWidget);
+      expect(find.text('-'), findsNothing);
+      expect(env.api.detailRequests, hasLength(2));
+
+      await env.stop(t);
+    });
+
+    testWidgets('server masih menolak: dicoba sekali per sambungan', (t) async {
+      final _Env env = _Env();
+      await env.openOffline(t);
+
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 3));
+      expect(env.api.detailRequests, hasLength(2));
+      expect(find.text('Chart gagal dimuat'), findsOneWidget);
+
+      env.connect.last.serverClose();
+      await _frames(t, const Duration(seconds: 3));
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 3));
+      expect(env.api.detailRequests, hasLength(3));
+
+      await env.stop(t);
+    });
+
+    testWidgets('timeframe yang dipilih selagi putus yang dimuat', (t) async {
+      final _Env env = _Env();
+      await env.openOffline(t);
+      await t.tap(find.text('5m'));
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.text('Chart gagal dimuat'), findsOneWidget);
+
+      env.api.down = false;
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 1));
+      expect(env.api.candleRequests.last, '5m');
+      await _holdLastCandle(t);
+      expect(find.text('09 Dec 2026, 09:45'), findsOneWidget, reason: 'chart dibingkai sebagai 5m');
+
+      await env.stop(t);
+    });
+
+    testWidgets('server kembali tapi harga live belum: ganti timeframe memuat semuanya', (t) async {
+      final _Env env = _Env();
+      await env.openOffline(t);
+
+      env.api.down = false;
+      await t.tap(find.text('5m'));
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.byType(SfCartesianChart), findsOneWidget);
+      expect(find.text('-'), findsNothing, reason: 'Ringkasan ikut terisi');
+
+      await env.stop(t);
+    });
+
+    testWidgets('tab Broker ikut terisi saat tersambung lagi', (t) async {
+      final _Env env = _Env();
+      await env.openOffline(t);
+      t.view.physicalSize = const Size(1500, 2400); // huruf tes lebih lebar dari huruf app
+      await t.pump();
+      await t.tap(find.text('Informasi Broker'));
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.text('Gagal memuat data'), findsOneWidget);
+
+      // Sambungan pertama: server masih menolak.
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.text('Gagal memuat data'), findsOneWidget);
+
+      env.connect.last.serverClose();
+      await _frames(t, const Duration(seconds: 3));
+      env.api.down = false;
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.text('Gagal memuat data'), findsNothing);
+      expect(find.text('YP'), findsOneWidget);
+      expect(env.api.brokerListRequests, 3, reason: 'saat dibuka dan tiap tersambung, untuk warna kode broker');
+
+      // Tidak ada lagi yang gagal: putus-sambung berikutnya tidak meminta apa pun.
+      env.connect.last.serverClose();
+      await _frames(t, const Duration(seconds: 5));
+      env.connect.last.accept();
+      await _frames(t, const Duration(seconds: 1));
+      expect(env.api.brokerListRequests, 3);
+
+      await env.stop(t);
+    });
+  });
+
+  testWidgets('tersambung selagi muatan pertama ditunggu, lalu muatan itu gagal: dimuat ulang', (t) async {
+    final _Env env = _Env();
+    env.api
+      ..down = true
+      ..hold = Completer<void>()
+      ..candles = <String, List<CandleItem>>{
+        '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      };
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.accept();
+    await _frames(t, const Duration(seconds: 1));
+    expect(find.byType(StockDetailSkeleton), findsOneWidget);
+
+    env.api.down = false;
+    env.api.hold!.complete();
+    await _frames(t, const Duration(seconds: 1));
+    expect(env.api.detailRequests, hasLength(2));
+    expect(find.byType(SfCartesianChart), findsOneWidget);
+
+    await env.stop(t);
+  });
+
+  testWidgets('data sudah tampil, putus lalu tersambung lagi: tidak dimuat ulang', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.accept();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.serverClose();
+    await _frames(t, const Duration(seconds: 3));
+    env.connect.last.accept();
+    await _frames(t, const Duration(seconds: 1));
+    expect(env.api.detailRequests, hasLength(1));
+
+    await env.stop(t);
+  });
+
+  testWidgets('pindah ke saham lain yang gagal dimuat: saham lama tidak ikut dimuat ulang', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    env.connect.last.accept();
+    await _frames(t, const Duration(seconds: 1));
+
+    env.api.down = true;
+    pushStockFromSearch(
+      env.nav.currentContext!,
+      env.stock('TLKM', 'Telkom Indonesia'),
+      backToHome: true,
+    );
+    await _frames(t, const Duration(milliseconds: 100));
+    expect(find.byType(StockDetailPage, skipOffstage: false), findsNWidgets(2), reason: 'masih berpindah');
+    env.connect.last.accept();
+    await _frames(t, const Duration(seconds: 1));
+    expect(env.api.detailRequests, <String>['BBCA', 'TLKM', 'TLKM']);
 
     await env.stop(t);
   });

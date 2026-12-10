@@ -19,6 +19,9 @@ class _FakeStocks implements StocksService {
   DateTime? asOf;
   final List<String> candleRequests = <String>[];
 
+  /// Candle gagal dimuat.
+  bool candlesDown = false;
+
   /// Diisi: `loadAll` menggantung sampai ini selesai.
   Completer<void>? hold;
 
@@ -30,6 +33,7 @@ class _FakeStocks implements StocksService {
   Future<CandlePayload> getCandlePayload(String ticker,
       {String interval = '1d', int limit = 300}) async {
     candleRequests.add('$ticker:$interval');
+    if (candlesDown) throw Exception('offline');
     final bool minutes = interval.endsWith('m');
     return CandlePayload(
       <CandleItem>[
@@ -203,6 +207,27 @@ void main() {
       await keyStats;
       expect(p.candles, same(minutes));
     });
+  });
+
+  test('ganti timeframe selesai selagi seluruh data dimuat ulang: candle barunya tetap', () async {
+    await p.loadAll('BBCA', candleInterval: '1d');
+    api.hold = Completer<void>();
+    final Future<void> reload = p.loadAll('BBCA', candleInterval: '1d');
+    await p.fetchCandles('15m');
+    final List<CandleItem> minutes = p.candles;
+    api.hold!.complete();
+    await reload;
+    expect(p.candles, same(minutes));
+  });
+
+  test('ganti timeframe gagal, lalu berhasil: tanda gagalnya hilang', () async {
+    await p.loadAll('BBCA', candleInterval: '1d');
+    api.candlesDown = true;
+    await p.fetchCandles('15m');
+    expect(p.error, isNotNull);
+    api.candlesDown = false;
+    await p.fetchCandles('5m');
+    expect(p.error, isNull);
   });
 
   /// BBCA dibuka dan menerima harga 1010.
