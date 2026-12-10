@@ -139,6 +139,7 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
                     barStart: candles.last.time,
                     interval: source.timeframe.apiInterval,
                     stamp: liveStamp,
+                    candlesAsOf: source.payload?.asOf,
                   )
               ? null
               : Ohlc(

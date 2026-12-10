@@ -21,3 +21,12 @@ class CandleItem {
     volume: j['volume'] as int?,
   );
 }
+
+/// Candle satu chart dan jam data hari berjalannya diambil backend dari Invezgo (null = tidak
+/// diketahui, mis. candle harian).
+class CandlePayload {
+  const CandlePayload(this.candles, {this.asOf});
+
+  final List<CandleItem> candles;
+  final DateTime? asOf;
+}

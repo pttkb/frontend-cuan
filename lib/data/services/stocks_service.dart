@@ -9,6 +9,7 @@ import 'package:cuan_app/data/model/ratio_item.dart';
 import 'package:cuan_app/data/model/stock_detail.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/model/chart_payload.dart';
+import 'package:cuan_app/utils/price_freshness.dart';
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
 
@@ -27,6 +28,11 @@ class StocksService {
     }
     return res.data; // Balikin apa adanya kalau tidak dibungkus
   }
+
+  /// Jam data hari berjalan diambil backend dari Invezgo (header chart menitan saham).
+  DateTime? _dataAsOf(Response<dynamic> res) =>
+      parseDataAsOf(res.headers.value('x-data-as-of'));
+
   // Future<List<StockListItem>> listStocks({String? filter, int limit = 10}) async {
   //   final res = await _dio.get('/stocks', queryParameters: {
   //     if (filter != null) 'filter': filter,
@@ -94,19 +100,7 @@ class StocksService {
     return StockDetail.fromJson(rawData);
   }
 
-  // Future<List<CandleItem>> getCandles(
-  //   String ticker, {
-  //   String interval = '1d',
-  //   int limit = 300,
-  // }) async {
-  //   final r = await _dio.get(
-  //     '/stocks/$ticker/candles',
-  //     queryParameters: {'interval': interval, 'limit': limit},
-  //   );
-  //   return (r.data as List).map((e) => CandleItem.fromJson(e)).toList();
-  // }
-
-  Future<List<CandleItem>> getCandles(
+  Future<CandlePayload> getCandlePayload(
     String ticker, {
     String interval = '1d',
     int limit = 300,
@@ -117,10 +111,13 @@ class StocksService {
         queryParameters: {'interval': interval, 'limit': limit},
       );
       final rawData = _extractData(res);
-      return (rawData as List).map((e) => CandleItem.fromJson(e)).toList();
+      return CandlePayload(
+        (rawData as List).map((e) => CandleItem.fromJson(e)).toList(),
+        asOf: _dataAsOf(res),
+      );
     } on DioException catch (e) {
       // kalau backend balikin 404 (ticker tidak ada), anggap saja tidak ada data
-      if (e.response?.statusCode == 404) return <CandleItem>[];
+      if (e.response?.statusCode == 404) return const CandlePayload(<CandleItem>[]);
       rethrow;
     }
   }
@@ -309,6 +306,6 @@ class StocksService {
       '/stocks/$ticker/chart-with-indicators',
       queryParameters: {'interval': interval, 'limit': limit},
     );
-    return ChartPayload.fromJson(res.data);
+    return ChartPayload.fromJson(res.data, asOf: _dataAsOf(res));
   }
 }

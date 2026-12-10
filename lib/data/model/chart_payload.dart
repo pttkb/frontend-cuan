@@ -5,13 +5,17 @@ import 'package:cuan_app/pages/screen/home_page.dart' show Ohlc;
 class ChartPayload {
   final List<Ohlc> candles;
 
-  const ChartPayload({required this.candles});
+  /// Jam data hari berjalan diambil backend dari Invezgo (null = tidak diketahui).
+  final DateTime? asOf;
 
-  factory ChartPayload.fromJson(Map<String, dynamic> json) {
+  const ChartPayload({required this.candles, this.asOf});
+
+  factory ChartPayload.fromJson(Map<String, dynamic> json, {DateTime? asOf}) {
     final List<dynamic> candlesJson =
         (json['candles'] as List<dynamic>?) ?? const <dynamic>[];
 
     return ChartPayload(
+      asOf: asOf,
       candles: candlesJson.map((dynamic e) {
         final Map<String, dynamic> item = e as Map<String, dynamic>;
         final double close = (item['close'] as num?)?.toDouble() ?? 0.0;

@@ -28,6 +28,9 @@ class StockDetailProvider extends ChangeNotifier {
   StockDetail? detail;
   List<CandleItem> candles = const [];
 
+  /// Jam data hari berjalan di [candles] diambil backend; null = tidak diketahui.
+  DateTime? candlesAsOf;
+
   /// Interval [candles] (dari [loadAll]/[fetchCandles] terakhir yang berhasil).
   String _candleInterval = '1m';
   KeyStatsLatest? latest;
@@ -75,6 +78,7 @@ class StockDetailProvider extends ChangeNotifier {
       // di bawah ticker baru selama loading (atau selamanya kalau gagal).
       detail = null;
       candles = const [];
+      candlesAsOf = null;
       latest = null;
       dividends = const [];
       ratios = const [];
@@ -91,12 +95,12 @@ class StockDetailProvider extends ChangeNotifier {
       final futures = await Future.wait([
         api.getDetail(ticker), // futures[0] (StockDetail)
         withCandles
-            ? api.getCandles(
+            ? api.getCandlePayload(
                 ticker,
                 interval: candleInterval,
                 limit: candleLimit,
               )
-            : Future.value(candles), // futures[1] (List<CandleItem>)
+            : Future<CandlePayload?>.value(), // futures[1] (CandlePayload?)
         // futures[2] (KeyStatsLatest?): error (mis. 404) jadi null. catchError((_) => null)
         // langsung di Future<KeyStatsLatest> akan melempar TypeError & menggagalkan Future.wait.
         api
@@ -118,8 +122,12 @@ class StockDetailProvider extends ChangeNotifier {
       if (seq != _loadSeq) return; // sudah ada permintaan yang lebih baru
 
       detail = futures[0] as StockDetail;
-      candles = futures[1] as List<CandleItem>;
-      if (withCandles) _candleInterval = candleInterval;
+      final CandlePayload? loaded = futures[1] as CandlePayload?;
+      if (loaded != null) {
+        candles = loaded.candles;
+        candlesAsOf = loaded.asOf;
+        _candleInterval = candleInterval;
+      }
 
       // Karena futures[2] bisa me-return null (jika API error 404),
       // kita cast ke nullable KeyStatsLatest?
@@ -151,13 +159,14 @@ class StockDetailProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final result = await api.getCandles(
+      final result = await api.getCandlePayload(
         ticker,
         interval: interval,
         limit: limit,
       );
       if (seq != _candleSeq || !_sameTicker(ticker, _ticker)) return;
-      candles = result;
+      candles = result.candles;
+      candlesAsOf = result.asOf;
       _candleInterval = interval;
     } catch (e) {
       if (seq != _candleSeq) return;
@@ -238,7 +247,12 @@ class StockDetailProvider extends ChangeNotifier {
     final PriceStamp? stamp = _liveStamp;
     if (last == null || stamp == null || candles.isEmpty) return candles;
     final CandleItem bar = candles.last;
-    if (!liveFitsLastBar(barStart: bar.ts, interval: _candleInterval, stamp: stamp)) {
+    if (!liveFitsLastBar(
+      barStart: bar.ts,
+      interval: _candleInterval,
+      stamp: stamp,
+      candlesAsOf: candlesAsOf,
+    )) {
       return candles;
     }
     final double high = bar.high ?? bar.close ?? last;

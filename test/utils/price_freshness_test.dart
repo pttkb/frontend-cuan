@@ -141,6 +141,19 @@ void main() {
     });
   });
 
+  group('parseDataAsOf (header X-Data-As-Of)', () {
+    test('ISO dengan zona -> UTC', () {
+      expect(parseDataAsOf('2026-12-08T10:00:00+07:00'), DateTime.utc(2026, 12, 8, 3));
+      expect(parseDataAsOf('2026-12-08T03:00:00Z'), DateTime.utc(2026, 12, 8, 3));
+    });
+
+    test('kosong, rusak, atau tanpa zona -> null', () {
+      for (final Object? v in <Object?>[null, '', 'rusak', '2026-12-08T10:00:00', 5]) {
+        expect(parseDataAsOf(v), isNull, reason: '$v');
+      }
+    });
+  });
+
   test('formatHariTanggal', () {
     expect(formatHariTanggal(fri5), 'Jum, 5 Des');
     expect(formatHariTanggal(DateTime.utc(2025, 12, 7)), 'Min, 7 Des');

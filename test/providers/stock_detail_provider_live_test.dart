@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cuan_app/data/model/candle_item.dart';
 import 'package:cuan_app/data/model/dividend_item.dart';
 import 'package:cuan_app/data/model/key_stats_latest.dart';
@@ -11,19 +13,38 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_web_socket.dart';
 
-/// Candle harian terakhir Selasa 9 Des 2025 (komponen jam = WIB, seperti dari backend).
+/// Candle harian terakhir Selasa 9 Des 2025; candle 15m terakhirnya mulai 10:15 WIB hari itu.
 class _FakeStocks implements StocksService {
+  /// Jam data candle menitan diambil backend (header X-Data-As-Of).
+  DateTime? asOf;
+  final List<String> candleRequests = <String>[];
+
+  /// Diisi: `loadAll` menggantung sampai ini selesai.
+  Completer<void>? hold;
+
   @override
   Future<StockDetail> getDetail(String ticker) async =>
       StockDetail(ticker: ticker, companyName: ticker, lastPrice: 1000, prevClose: 990);
 
   @override
-  Future<List<CandleItem>> getCandles(String ticker,
-          {String interval = '1d', int limit = 300}) async =>
+  Future<CandlePayload> getCandlePayload(String ticker,
+      {String interval = '1d', int limit = 300}) async {
+    candleRequests.add('$ticker:$interval');
+    final bool minutes = interval.endsWith('m');
+    return CandlePayload(
       <CandleItem>[
         CandleItem(ts: DateTime.utc(2025, 12, 8), open: 980, high: 995, low: 975, close: 990),
-        CandleItem(ts: DateTime.utc(2025, 12, 9), open: 990, high: 1005, low: 985, close: 1000),
-      ];
+        CandleItem(
+          ts: minutes ? DateTime.parse('2025-12-09T10:15:00+07:00') : DateTime.utc(2025, 12, 9),
+          open: 990,
+          high: 1005,
+          low: 985,
+          close: 1000,
+        ),
+      ],
+      asOf: minutes ? asOf : null,
+    );
+  }
 
   @override
   Future<KeyStatsLatest> getKeyStatsLatest(String ticker, {String basis = 'TTM'}) =>
@@ -38,7 +59,10 @@ class _FakeStocks implements StocksService {
       <RatioItem>[];
 
   @override
-  Future<List<dynamic>> getEarningsMatrix(String ticker) async => <dynamic>[];
+  Future<List<dynamic>> getEarningsMatrix(String ticker) async {
+    await hold?.future;
+    return <dynamic>[];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -53,12 +77,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late FakeConnector connect;
+  late _FakeStocks api;
   late StockDetailProvider p;
 
   setUp(() {
     connect = FakeConnector();
+    api = _FakeStocks();
     p = StockDetailProvider(
-      _FakeStocks(),
+      api,
       openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
     );
   });
@@ -108,6 +134,71 @@ void main() {
     connect.last.serverSend(tick('BBCA', 1010, '2025-12-09', null));
     await pumpEventQueue();
     expect(p.chartCandles.last.close, 1000);
+  });
+
+  group('candle 15m yang ditarik backend pukul 10:20', () {
+    Future<double?> closeAfterTick(String asOf) async {
+      p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
+      connect.last.accept();
+      connect.last.serverSend(tick('BBCA', 1010, '2025-12-09', '2025-12-09T$asOf:00+07:00'));
+      await pumpEventQueue();
+      expect(p.liveLast, 1010);
+      return p.chartCandles.last.close;
+    }
+
+    setUp(() => api.asOf = DateTime.parse('2025-12-09T10:20:00+07:00'));
+
+    test('harga 10:18 lebih tua: candle tidak ditimpa', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      expect(p.candlesAsOf, DateTime.utc(2025, 12, 9, 3, 20));
+      expect(await closeAfterTick('10:18'), 1000);
+    });
+
+    test('harga 10:20 (sama atau lebih baru): candle mengikuti harga', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      expect(await closeAfterTick('10:20'), 1010);
+    });
+
+    test('candle dimuat lewat ganti timeframe: aturan yang sama', () async {
+      await p.loadAll('BBCA', candleInterval: '1d');
+      expect(p.candlesAsOf, isNull);
+      await p.fetchCandles('15m');
+      expect(p.candlesAsOf, DateTime.utc(2025, 12, 9, 3, 20));
+      expect(await closeAfterTick('10:18'), 1000);
+    });
+
+    test('backend tidak mengirim jamnya: harga 10:18 tetap dipakai seperti dulu', () async {
+      api.asOf = null;
+      await p.loadAll('BBCA', candleInterval: '15m');
+      expect(await closeAfterTick('10:18'), 1010);
+    });
+
+    test('pindah saham: jam candle saham lama dibuang', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      final Future<void> other = p.loadAll('TLKM', candleInterval: '1d');
+      expect(p.candlesAsOf, isNull);
+      await other;
+    });
+
+    test('Key Statistics (tanpa candle) tidak mengubah candle dan jamnya', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      final List<CandleItem> before = p.candles;
+      await p.loadAll('BBCA', withCandles: false);
+      expect(p.candles, same(before));
+      expect(p.candlesAsOf, DateTime.utc(2025, 12, 9, 3, 20));
+      expect(api.candleRequests, <String>['BBCA:15m']);
+    });
+
+    test('ganti timeframe selesai selagi Key Statistics memuat: candle barunya tetap', () async {
+      await p.loadAll('BBCA', candleInterval: '1d');
+      api.hold = Completer<void>();
+      final Future<void> keyStats = p.loadAll('BBCA', withCandles: false);
+      await p.fetchCandles('15m');
+      final List<CandleItem> minutes = p.candles;
+      api.hold!.complete();
+      await keyStats;
+      expect(p.candles, same(minutes));
+    });
   });
 
   test('pindah A -> B: socket A ditutup, tick/status A tidak dipakai di B', () async {

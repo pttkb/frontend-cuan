@@ -39,6 +39,14 @@ class PriceStamp {
   int get hashCode => Object.hash(date, asOf);
 }
 
+/// Jam data dari header `X-Data-As-Of` (ISO dengan zona) -> UTC. Kosong, rusak, atau tanpa zona
+/// (jamnya tidak bisa dipastikan) -> null.
+DateTime? parseDataAsOf(Object? value) {
+  if (value is! String) return null;
+  final DateTime? at = DateTime.tryParse(value.trim());
+  return at != null && at.isUtc ? at : null;
+}
+
 DateTime _wibDate(DateTime nowUtc) {
   final DateTime w = toWib(nowUtc);
   return DateTime.utc(w.year, w.month, w.day);
