@@ -320,6 +320,71 @@ void main() {
       await env.stop(t);
     });
 
+    testWidgets('langsung digeser kanan-kiri: garisnya ikut, tidak hilang', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      final TestGesture finger = await t.startGesture(t.getCenter(find.byType(SfCartesianChart)));
+      await t.pump(const Duration(milliseconds: 16));
+      final String first = t.widget<ChartDetailBox>(box).title;
+      final TrackballBehavior line = chart(t).trackballBehavior!;
+      for (final double dx in <double>[3, -3]) {
+        for (int i = 0; i < 20; i++) {
+          await finger.moveBy(Offset(dx, 0));
+          await t.pump(const Duration(milliseconds: 16));
+          expect(line.chartPointInfo, isNotEmpty, reason: 'geseran ke-$i ($dx): garisnya tetap ada');
+        }
+        if (dx > 0) expect(t.widget<ChartDetailBox>(box).title.compareTo(first), greaterThan(0));
+      }
+      expect(t.widget<ChartDetailBox>(box).title, first);
+
+      await finger.up();
+      await t.pump(const Duration(seconds: 1));
+      expect(box, findsOneWidget);
+      expect(line.chartPointInfo, isNotEmpty);
+      await t.pump(const Duration(milliseconds: 2100));
+      expect(box, findsNothing);
+
+      await env.stop(t);
+    });
+
+    testWidgets('sesudah di-zoom, geseran memindahkan chart dan kotaknya hilang', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      final Offset center = t.getCenter(find.byType(SfCartesianChart));
+      Future<void> drag(List<TestGesture> fingers, List<double> dx) async {
+        for (int i = 0; i < 20; i++) {
+          for (int f = 0; f < fingers.length; f++) {
+            await fingers[f].moveBy(Offset(dx[f], 0));
+          }
+          await t.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      final List<String> all = _axisLabels(t);
+      final List<TestGesture> pinch = <TestGesture>[
+        await t.startGesture(center - const Offset(20, 0), pointer: 1),
+        await t.startGesture(center + const Offset(20, 0), pointer: 2),
+      ];
+      await drag(pinch, <double>[-4, 4]);
+      for (final TestGesture f in pinch) {
+        await f.up();
+      }
+      await t.pump(const Duration(seconds: 4));
+      await _frames(t);
+      final List<String> zoomed = _axisLabels(t);
+      expect(zoomed.first.compareTo(all.first), greaterThan(0), reason: 'chart membesar');
+
+      final TestGesture finger = await t.startGesture(center);
+      await t.pump(const Duration(milliseconds: 100));
+      expect(box, findsOneWidget);
+      await drag(<TestGesture>[finger], <double>[4]);
+      expect(_axisLabels(t).first.compareTo(zoomed.first), lessThan(0), reason: 'chart bergeser ke jam lebih awal');
+      expect(box, findsNothing);
+      await finger.up();
+
+      await env.stop(t);
+    });
+
     testWidgets('warna Chg: hijau naik, merah turun', (t) async {
       final _Env env = _Env();
       await env.start(t);

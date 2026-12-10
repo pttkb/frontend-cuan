@@ -1194,6 +1194,10 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
   Timer? _hideTimer;
   bool _boxOnRight = false;
 
+  /// Chart sedang di-zoom. Hanya saat itu geseran jari memindahkan chart: fitur geser Syncfusion
+  /// menyembunyikan garis tegak, walau chart-nya belum di-zoom dan tidak bisa bergeser.
+  bool _zoomed = false;
+
   @override
   void didUpdateWidget(_IhsgCandleChart old) {
     super.didUpdateWidget(old);
@@ -1216,6 +1220,16 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
 
   void _hideDetail() {
     if (_selected.value != null) setState(_clearDetail);
+  }
+
+  void _onZoomEnd(ZoomPanArgs args) {
+    if (args.axis?.isVertical ?? true) return; // yang di-zoom hanya sumbu waktu
+    final bool zoomed = args.currentZoomFactor < 1;
+    if (zoomed == _zoomed) return;
+    setState(() {
+      _zoomed = zoomed;
+      _clearDetail();
+    });
   }
 
   @override
@@ -1430,10 +1444,12 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                 ),
                 trackballBehavior: _trackball,
                 zoomPanBehavior: ZoomPanBehavior(
-                  enablePanning: true,
+                  enablePanning: _zoomed,
                   enablePinching: true,
                   zoomMode: ZoomMode.x,
                 ),
+                onZooming: (_) => _clearDetail(),
+                onZoomEnd: _onZoomEnd,
                 series: <CartesianSeries<Ohlc, DateTime>>[
                   if (widget.isCandle)
                     CandleSeries<Ohlc, DateTime>(
