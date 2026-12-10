@@ -40,6 +40,17 @@ class StockDetail {
     'logo_url': logoUrl,
   };
 
+  /// Salinan tanpa harga terakhir ([copyWith] tidak bisa mengosongkan nilai).
+  StockDetail withoutLastPrice() => StockDetail(
+    ticker: ticker,
+    companyName: companyName,
+    prevClose: prevClose,
+    openPrice: openPrice,
+    highPrice: highPrice,
+    lowPrice: lowPrice,
+    logoUrl: logoUrl,
+  );
+
   StockDetail copyWith({
     String? ticker,
     String? companyName,

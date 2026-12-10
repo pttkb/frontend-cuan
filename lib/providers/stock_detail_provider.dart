@@ -278,6 +278,17 @@ class StockDetailProvider extends ChangeNotifier {
     _liveStamp = null;
   }
 
+  /// Halaman detail [ticker] mulai dibuka: buang harga dari kunjungan sebelumnya, yang jamnya sudah
+  /// tidak diketahui. Halaman kedua untuk saham yang koneksinya masih terbuka tidak dikosongkan.
+  ///
+  /// Dipanggil dari `initState` (sebelum frame pertama), jadi tidak memberi tahu listener;
+  /// [loadAll] menyusul sesudah frame itu.
+  void beginVisit(String ticker) {
+    if (_socket != null && _sameTicker(_wsSymbol, ticker)) return;
+    _resetLive();
+    detail = detail?.withoutLastPrice();
+  }
+
   void startLive({required String wsBaseUrl, required String symbol}) {
     final sym = symbol.trim().toUpperCase();
     if (sym.isEmpty) return;

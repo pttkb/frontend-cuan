@@ -230,12 +230,38 @@ void main() {
     expect(p.liveLast, 1020);
   });
 
+  test('halaman dibuka ulang: harga kunjungan lama hilang sejak awal, isi lain tetap', () async {
+    await openBbcaWithPrice();
+    p.stopLive(symbol: 'BBCA');
+
+    p.beginVisit('BBCA');
+    expect(p.liveLast, isNull);
+    expect(p.liveChangePoint, isNull);
+    expect(p.liveChangePct, isNull);
+    expect(p.liveStamp, isNull);
+    expect(p.detail!.lastPrice, isNull);
+    expect(p.detail!.companyName, 'BBCA');
+    expect(p.detail!.prevClose, 990);
+
+    await p.loadAll('BBCA', candleInterval: '1d');
+    expect(p.detail!.lastPrice, 1000);
+  });
+
   test('saham yang sama selagi koneksinya terbuka: koneksi dan harga dipakai bersama', () async {
     await openBbcaWithPrice();
+    p.beginVisit('bbca');
     p.startLive(wsBaseUrl: 'ws://x', symbol: 'BBCA');
     expect(connect.sockets.length, 1);
     expect(p.liveLast, 1010);
     expect(p.liveStamp, isNotNull);
+    expect(p.detail!.lastPrice, 1010);
+  });
+
+  test('saham lain dibuka selagi koneksi saham pertama terbuka: harga lama hilang', () async {
+    await openBbcaWithPrice();
+    p.beginVisit('TLKM');
+    expect(p.liveLast, isNull);
+    expect(p.liveStamp, isNull);
   });
 
   test('pindah saham lewat startLive saja: harga saham lama dibuang', () async {

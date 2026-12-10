@@ -27,6 +27,20 @@ void main() {
       expect(label(null, wib(9, 10, 45), status: LiveStatus.offline), isNull);
     });
 
+    test('harga tampil tanpa cap (header detail saham): keterangan hanya saat offline', () {
+      String? header(LiveStatus status, {PriceStamp? stamp}) => freshnessLabel(
+        status: status,
+        stamp: stamp,
+        nowUtc: wib(9, 10, 45),
+        priceShown: true,
+      );
+      expect(header(LiveStatus.offline), 'Menyambung ulang…');
+      expect(header(LiveStatus.connecting), isNull);
+      expect(header(LiveStatus.connected), isNull);
+      expect(header(LiveStatus.connected, stamp: PriceStamp(date: tue9, asOf: wib(9, 10, 30))),
+          'Diperbarui 10:30 WIB');
+    });
+
     test('offline mengalahkan baris lain', () {
       final PriceStamp stamp = PriceStamp(date: tue9, asOf: wib(9, 10, 30));
       expect(label(stamp, wib(9, 10, 45), status: LiveStatus.offline),

@@ -53,14 +53,18 @@ DateTime _wibDate(DateTime nowUtc) {
 }
 
 /// Teks label kesegaran (desain 09). Null = tidak tampil. Tidak pernah "Live".
+///
+/// [priceShown]: harga sudah tampil walau belum ada [stamp] (header detail saham memakai harga dari
+/// daftar sampai harga live datang), jadi saat offline tetap diberi keterangan.
 String? freshnessLabel({
   required LiveStatus status,
   required PriceStamp? stamp,
   required DateTime nowUtc,
+  bool priceShown = false,
 }) {
   final DateTime? date = stamp?.date;
+  if (status == LiveStatus.offline && (priceShown || date != null)) return 'Menyambung ulang…';
   if (stamp == null || date == null) return null;
-  if (status == LiveStatus.offline) return 'Menyambung ulang…';
   if (!isIdxSessionActive(nowUtc)) {
     return 'Bursa tutup · data ${formatHariTanggal(date)}';
   }

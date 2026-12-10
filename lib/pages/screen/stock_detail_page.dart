@@ -78,6 +78,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
     super.initState();
     // trigger load SEKALI setelah widget mounted
     _detailProvider = context.read<StockDetailProvider>();
+    _detailProvider.beginVisit(widget.ticker);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final initialInterval = _intervalForLabel(_ranges[_rangeIndex]);
@@ -190,7 +191,12 @@ class _StockDetailPageState extends State<StockDetailPage> {
             // status naik/turun berdasarkan last vs prevClose (fallback ke prop yang dibawa)
             final last = p.liveLast ?? d?.lastPrice;
             final prev = d?.prevClose; // prevClose dari REST saja, stabil
-            final chg = p.liveChangePoint ?? ((last ?? 0) - (prev ?? 0));
+            // Belum ada harga untuk dihitung: perubahan ikut daftar, sama seperti harganya.
+            final chg =
+                p.liveChangePoint ??
+                (last != null && prev != null
+                    ? last - prev
+                    : widget.change.toDouble());
             final pct =
                 p.liveChangePct ??
                 _safeChangePct(last, prev) ??
@@ -326,6 +332,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                   status: p.liveStatus,
                                   stamp: p.liveStamp,
                                   nowUtc: now,
+                                  priceShown: true,
                                 ),
                               ),
                             ),
