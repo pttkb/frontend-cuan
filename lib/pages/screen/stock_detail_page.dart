@@ -18,6 +18,7 @@ import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/watch_star.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
 import 'package:cuan_app/utils/number_format.dart';
+import 'package:cuan_app/utils/wib_time.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/broker_summary_row.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
@@ -1968,11 +1969,13 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                 child: Builder(
                   builder: (context) {
                     final cur = _lastRaw[_selectedIndex!];
+                    // Candle menit = waktu sungguhan, ditampilkan dalam WIB. Candle harian ke atas =
+                    // tanggal bursa tanpa zona, dipakai apa adanya.
                     final dateLabel = _lastIsIntraday
                         ? DateFormat(
                             'dd MMM yyyy, HH:mm',
-                          ).format(cur.ts.toUtc())
-                        : DateFormat('dd MMM yyyy').format(cur.ts.toUtc());
+                          ).format(toWib(cur.ts))
+                        : DateFormat('dd MMM yyyy').format(cur.ts);
 
                     Widget row(String k, String v, {Color? color}) => Padding(
                       padding: const EdgeInsets.symmetric(vertical: 1.5),

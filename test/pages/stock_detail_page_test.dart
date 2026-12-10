@@ -16,12 +16,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'package:syncfusion_flutter_charts/charts.dart';
 
 import '../support/fake_web_socket.dart';
 
 /// Backend palsu: harga BBCA Rp 1.000 (penutupan sebelumnya 990), atau tidak terjangkau.
 class _FakeStocks implements StocksService {
   bool down = false;
+
+  /// Candle per timeframe ("1d", "5m"); yang tidak ada = chart kosong.
+  Map<String, List<CandleItem>> candles = <String, List<CandleItem>>{};
 
   @override
   Future<StockDetail> getDetail(String ticker) async {
@@ -33,7 +37,7 @@ class _FakeStocks implements StocksService {
   Future<CandlePayload> getCandlePayload(String ticker,
       {String interval = '1d', int limit = 300}) async {
     if (down) throw Exception('offline');
-    return const CandlePayload(<CandleItem>[]);
+    return CandlePayload(candles[interval] ?? const <CandleItem>[]);
   }
 
   @override
@@ -145,6 +149,28 @@ class _Env {
 
 PriceChange _change(WidgetTester t) => t.widget<PriceChange>(find.byType(PriceChange).first);
 
+/// Candle dengan waktu seperti kiriman backend.
+List<CandleItem> _candles(List<String> times) => <CandleItem>[
+  for (final String ts in times)
+    CandleItem.fromJson(<String, dynamic>{
+      'ts': ts,
+      'open': 1000,
+      'high': 1010,
+      'low': 990,
+      'close': 1005,
+      'volume': 100,
+    }),
+];
+
+/// Tahan candle paling kanan sampai kotak infonya muncul.
+Future<void> _holdLastCandle(WidgetTester t) async {
+  final Rect chart = t.getRect(find.byType(SfCartesianChart));
+  final TestGesture finger = await t.startGesture(chart.centerRight - const Offset(60, 0));
+  await _frames(t, const Duration(seconds: 1));
+  await finger.up();
+  await t.pump();
+}
+
 void main() {
   testWidgets('dibuka ulang tanpa sinyal: harga dari daftar, lalu "Menyambung ulang…"', (t) async {
     final _Env env = _Env();
@@ -197,6 +223,32 @@ void main() {
     expect(find.text('905'), findsOneWidget);
     expect(_change(t).change, -15);
     expect(find.text('Menyambung ulang…'), findsOneWidget);
+
+    await env.stop(t);
+  });
+
+  // Candle harian dikirim tanpa zona (tanggal bursa), candle menit dengan zona WIB.
+  testWidgets('kotak info chart: tanggal bursa di candle harian, jam WIB di candle menit', (t) async {
+    final _Env env = _Env();
+    env.api.candles = <String, List<CandleItem>>{
+      '1d': _candles(<String>['2026-12-07T00:00:00', '2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      '5m': _candles(<String>[
+        '2026-12-09T09:35:00+07:00',
+        '2026-12-09T09:40:00+07:00',
+        '2026-12-09T09:45:00+07:00',
+      ]),
+    };
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+
+    await _holdLastCandle(t);
+    expect(find.text('09 Dec 2026'), findsOneWidget);
+
+    await t.tap(find.text('5m'));
+    await _frames(t, const Duration(seconds: 1));
+    await _holdLastCandle(t);
+    expect(find.text('09 Dec 2026, 09:45'), findsOneWidget);
 
     await env.stop(t);
   });
