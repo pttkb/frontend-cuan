@@ -31,12 +31,9 @@ class ForeignFlowCard extends StatelessWidget {
   final String? error;
   final VoidCallback onRetry;
 
-  /// Lot dan frekuensi: pemisah ribuan, "+" di depan kalau positif.
-  static String _signed(num? value) {
-    if (value == null) return '-';
-    final String text = NumberFormat('#,##0').format(value);
-    return value > 0 ? '+$text' : text;
-  }
+  /// Lot dan frekuensi: ringkas seperti nilai rupiahnya, tanpa "Rp" ("+374.24 K").
+  static String _signed(num? value) =>
+      formatRupiahCompact(value, withSign: true, decimals: 2).replaceFirst('Rp ', '');
 
   @override
   Widget build(BuildContext context) {

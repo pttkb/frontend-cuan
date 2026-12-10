@@ -224,9 +224,9 @@ void main() {
         'Asing 61.09%',
         'Domestik 38.91%',
         'N. Lot',
-        '+374,241',
+        '+374.24 K',
         'N. Freq',
-        '+7,057',
+        '+7.06 K',
         'Avg Beli',
         '5,987',
         'Avg Jual',
@@ -346,8 +346,8 @@ void main() {
       expect(_inCard('Rp 151.97 B'), findsOneWidget);
       expect(_inCard('Asing 40.00%'), findsOneWidget);
       expect(_inCard('Domestik 60.00%'), findsOneWidget);
-      expect(_inCard('-86,000'), findsOneWidget);
-      expect(_inCard('-1,200'), findsOneWidget);
+      expect(_inCard('-86 K'), findsOneWidget);
+      expect(_inCard('-1.20 K'), findsOneWidget);
       expect(_inCard('5,900'), findsOneWidget);
       expect(_inCard('5,911'), findsOneWidget);
 
@@ -590,7 +590,7 @@ void main() {
       await t.pumpAndSettle();
 
       expect(_inCard('Rp 454.18 B'), findsOneWidget);
-      expect(_inCard('+374,241'), findsOneWidget);
+      expect(_inCard('+374.24 K'), findsOneWidget);
       expect(find.textContaining('Asing '), findsNothing);
       expect(find.textContaining('Domestik'), findsNothing);
       expect(find.textContaining('%'), findsNothing);
