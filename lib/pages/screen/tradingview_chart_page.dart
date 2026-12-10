@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:cuan_app/components/chart_indicators_legend.dart';
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/chart_timeframe_sheet.dart';
+import 'package:cuan_app/components/chart_title.dart';
 import 'package:cuan_app/components/drawing_tools.dart';
 import 'package:cuan_app/components/indicator_settings_sheet.dart';
 import 'package:cuan_app/components/indicators_modal_sheet.dart';
@@ -110,7 +111,7 @@ class _TradingViewChartPageState extends State<TradingViewChartPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(source.symbol),
+        title: ChartTitle(source: source),
         actions: [
           IconButton(
             icon: Icon(_isCandle ? Icons.show_chart : Icons.candlestick_chart),

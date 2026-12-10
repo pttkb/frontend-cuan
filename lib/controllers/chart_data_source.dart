@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/model/chart_payload.dart';
 import '../data/model/chart_timeframe.dart';
+import '../data/services/live_socket.dart';
 import '../utils/price_freshness.dart';
 import '../providers/stock_detail_provider.dart';
 import '../providers/stocks_provider.dart';
@@ -22,6 +23,9 @@ abstract class ChartDataSource<P extends ChangeNotifier> implements Listenable {
 
   /// Tanggal/jam [liveLast] (lihat `liveFitsLastBar`); null kalau belum ada.
   PriceStamp? get liveStamp;
+
+  /// Status koneksi harga live (untuk label kesegaran).
+  LiveStatus get liveStatus;
 
   /// Status muat candle chart layar penuh (untuk tampilan loading/gagal).
   bool get loading;
@@ -59,6 +63,9 @@ class StockChartDataSource extends ChartDataSource<StockDetailProvider> {
   PriceStamp? get liveStamp => provider.liveStamp;
 
   @override
+  LiveStatus get liveStatus => provider.liveStatus;
+
+  @override
   bool get loading => provider.loadingTv;
 
   @override
@@ -89,6 +96,9 @@ class IhsgChartDataSource extends ChartDataSource<StocksProvider> {
 
   @override
   PriceStamp? get liveStamp => provider.ihsgStamp;
+
+  @override
+  LiveStatus get liveStatus => provider.ihsgStatus;
 
   @override
   bool get loading => provider.loadingTv;
