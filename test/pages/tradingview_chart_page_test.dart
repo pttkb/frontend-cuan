@@ -94,6 +94,14 @@ class _Env {
     expect(find.text('C 7001.00'), findsOneWidget);
   }
 
+  /// Harga live IHSG 7.009 pada 10 Des 2026 pukul 11:00 WIB.
+  void tick() => connect.last
+    ..accept()
+    ..serverSend(
+      '{"type":"ihsg_tick","data":{"last":7009,"change_point":9,"change_pct":0.13,'
+      '"data_date":"2026-12-10","as_of":"2026-12-10T11:00:00+07:00"}}',
+    );
+
   Future<void> pick(WidgetTester t, String timeframe) async {
     await t.tap(find.byTooltip('Timeframe'));
     await _frames(t);
@@ -138,6 +146,25 @@ void main() {
     expect(_veil(t), greaterThan(.9), reason: 'mulai tertutup');
     await _frames(t);
     expect(_veil(t), 0);
+
+    await env.stop(t);
+  });
+
+  testWidgets('selama timeframe baru dimuat, harga live tetap di candle yang tampil', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    env.tick();
+    await _frames(t);
+    expect(find.text('C 7009.00'), findsOneWidget, reason: 'candle harian 10 Des ikut harga live');
+
+    env.api.hold = Completer<void>();
+    await env.pick(t, '15 minutes');
+    await _frames(t);
+    expect(find.text('C 7009.00'), findsOneWidget);
+
+    env.api.hold!.complete();
+    await _frames(t);
+    expect(find.text('C 7015.00'), findsOneWidget, reason: 'candle 10:00-10:15 sudah tutup');
 
     await env.stop(t);
   });

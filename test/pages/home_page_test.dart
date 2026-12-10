@@ -27,6 +27,9 @@ class _FakeStocks implements StocksService {
   /// Diisi: chart IHSG menggantung sampai ini selesai.
   Completer<void>? hold;
 
+  /// Banyaknya candle menit sejak 09:00.
+  int minutes = 180;
+
   @override
   Future<ChartPayload> getIhsgChartWithIndicators({
     String interval = '1d',
@@ -35,7 +38,7 @@ class _FakeStocks implements StocksService {
     await hold?.future;
     return ChartPayload(
       candles: interval == '1m'
-          ? <Ohlc>[for (int i = 0; i < 180; i++) _bar(DateTime.utc(2026, 12, 10, 2, i))]
+          ? <Ohlc>[for (int i = 0; i < minutes; i++) _bar(DateTime.utc(2026, 12, 10, 2, i))]
           : <Ohlc>[for (final int day in <int>[4, 7, 8, 9, 10]) _bar(DateTime.utc(2026, 12, day))],
     );
   }
@@ -157,6 +160,7 @@ void main() {
       env.ticks();
       await _frames(t);
       const String today = '+25  (+0.48%)';
+      const String week = '-1717.00  (-24.51%)'; // 7005 -> 5288
       expect(find.text(today), findsOneWidget);
 
       env.api.hold = Completer<void>();
@@ -168,7 +172,18 @@ void main() {
       env.api.hold!.complete();
       await _frames(t);
       expect(_axisLabels(t).first, '04 Dec');
-      expect(find.text('-1717.00  (-24.51%)'), findsOneWidget); // 7005 -> 5288
+      expect(find.text(week), findsOneWidget);
+
+      env.api.hold = Completer<void>();
+      await t.tap(find.text('1D'));
+      await _frames(t);
+      expect(_axisLabels(t).first, '04 Dec');
+      expect(find.text(week), findsOneWidget);
+
+      env.api.hold!.complete();
+      await _frames(t);
+      expect(_axisLabels(t).first, '09:00');
+      expect(find.text(today), findsOneWidget);
 
       await env.stop(t);
     });
@@ -179,8 +194,10 @@ void main() {
       State<StatefulWidget> chart() => t.state(find.byType(SfCartesianChart));
       final State<StatefulWidget> day = chart();
 
+      env.api.minutes += 1;
       await env.stocks.refreshIndexQuietly();
       await _frames(t);
+      expect(env.stocks.ihsgCandles, hasLength(181));
       expect(chart(), same(day));
 
       await t.tap(find.text('1W'));
