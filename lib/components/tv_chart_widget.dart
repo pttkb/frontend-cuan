@@ -353,6 +353,13 @@ class _TvChartWidgetState extends State<TvChartWidget> {
     return 'setData(${jsonEncode(candles.map(_barJson).toList())});';
   }
 
+  /// Candle terakhir dengan harga live. Setiap [_setDataScript] menghapusnya dari chart, jadi
+  /// kirim lagi sesudahnya.
+  String? get _liveBarScript => switch (widget.liveBar) {
+    final Ohlc bar => 'updateBar(${jsonEncode(_barJson(bar))});',
+    null => null,
+  };
+
   String get _seriesTypeScript =>
       "setSeriesType('${widget.isCandle ? 'candle' : 'area'}');";
 
@@ -425,6 +432,7 @@ class _TvChartWidgetState extends State<TvChartWidget> {
         if (widget.drawingWave != null) _waveDrawingScript,
         _textsScript,
         if (widget.isDrawingText) 'startTextDrawing();',
+        ?_liveBarScript,
         'window.__cuanChartSynced = true;',
       ]);
       if (!_isSynced) _logTiming('first_render');
@@ -442,7 +450,6 @@ class _TvChartWidgetState extends State<TvChartWidget> {
     final bool candlesChanged =
         !identical(old.payload, widget.payload) ||
         old.candles.length != widget.candles.length;
-    final Ohlc? liveBar = widget.liveBar;
     if (candlesChanged) {
       _logTiming(
         'data_render',
@@ -489,8 +496,8 @@ class _TvChartWidgetState extends State<TvChartWidget> {
       if (_textGuard.shouldPush(old.texts, widget.texts)) _textsScript,
       if (old.isDrawingText != widget.isDrawingText)
         _drawingModeScript('Text', isDrawing: widget.isDrawingText),
-      if (liveBar != null && old.liveBar?.close != liveBar.close)
-        'updateBar(${jsonEncode(_barJson(liveBar))});',
+      if (candlesChanged || old.liveBar?.close != widget.liveBar?.close)
+        ?_liveBarScript,
     ]);
   }
 

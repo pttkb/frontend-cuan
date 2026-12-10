@@ -84,6 +84,11 @@ class _Env {
     addTearDown(t.view.reset);
     SharedPreferences.setMockInitialValues(<String, Object>{});
     stocks.setIhsgLive(true);
+    await open(t);
+    expect(find.text('C 7001.00'), findsOneWidget);
+  }
+
+  Future<void> open(WidgetTester t) async {
     await t.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
@@ -91,15 +96,14 @@ class _Env {
       ),
     );
     await _frames(t);
-    expect(find.text('C 7001.00'), findsOneWidget);
   }
 
-  /// Harga live IHSG 7.009 pada 10 Des 2026 pukul 11:00 WIB.
-  void tick() => connect.last
+  /// Harga live IHSG 7.009 pada 10 Des 2026 pukul [time] WIB.
+  void tick(String time) => connect.last
     ..accept()
     ..serverSend(
       '{"type":"ihsg_tick","data":{"last":7009,"change_point":9,"change_pct":0.13,'
-      '"data_date":"2026-12-10","as_of":"2026-12-10T11:00:00+07:00"}}',
+      '"data_date":"2026-12-10","as_of":"2026-12-10T$time:00+07:00"}}',
     );
 
   Future<void> pick(WidgetTester t, String timeframe) async {
@@ -125,7 +129,12 @@ double _veil(WidgetTester t) {
 }
 
 void main() {
-  setUp(() => InAppWebViewPlatform.instance = FakeWebViewPlatform());
+  late FakeWebViewPlatform web;
+  setUp(() => InAppWebViewPlatform.instance = web = FakeWebViewPlatform());
+
+  /// Harga penutupan terakhir yang dikirim ke chart.
+  double drawnClose() =>
+      double.parse(RegExp(r'"close":([\d.]+)').allMatches(web.scripts.join()).last[1]!);
 
   testWidgets('ganti timeframe: chart lama meredup, lalu yang baru muncul perlahan', (t) async {
     final _Env env = _Env();
@@ -146,6 +155,7 @@ void main() {
     expect(_veil(t), greaterThan(.9), reason: 'mulai tertutup');
     await _frames(t);
     expect(_veil(t), 0);
+    expect(drawnClose(), 7015);
 
     await env.stop(t);
   });
@@ -153,7 +163,7 @@ void main() {
   testWidgets('selama timeframe baru dimuat, harga live tetap di candle yang tampil', (t) async {
     final _Env env = _Env();
     await env.start(t);
-    env.tick();
+    env.tick('11:00');
     await _frames(t);
     expect(find.text('C 7009.00'), findsOneWidget, reason: 'candle harian 10 Des ikut harga live');
 
@@ -165,6 +175,34 @@ void main() {
     env.api.hold!.complete();
     await _frames(t);
     expect(find.text('C 7015.00'), findsOneWidget, reason: 'candle 10:00-10:15 sudah tutup');
+
+    await env.stop(t);
+  });
+
+  testWidgets('harga live sampai ke chart, juga sesudah ganti timeframe', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    expect(drawnClose(), 7001);
+    env.tick('10:10'); // milik candle harian 10 Des dan candle 10:00-10:15
+    await _frames(t);
+    expect(drawnClose(), 7009);
+
+    env.api.hold = Completer<void>();
+    await env.pick(t, '15 minutes');
+    await _frames(t);
+    env.api.hold!.complete();
+    await _frames(t);
+    expect(find.text('C 7009.00'), findsOneWidget);
+    expect(drawnClose(), 7009);
+
+    await env.pick(t, '1 day');
+    await _frames(t);
+    expect(drawnClose(), 7009, reason: 'timeframe dari cache');
+
+    await t.pumpWidget(const SizedBox());
+    web.scripts.clear();
+    await env.open(t);
+    expect(drawnClose(), 7009, reason: 'halaman dibuka lagi');
 
     await env.stop(t);
   });
@@ -198,6 +236,7 @@ void main() {
     expect(find.text('15m'), findsOneWidget);
     expect(find.text('Chart gagal dimuat'), findsOneWidget);
     expect(find.text('C 7001.00'), findsNothing);
+    expect(web.scripts.last, contains('setData([])'));
 
     env.api.down = false;
     await t.tap(find.text('Coba lagi'));
