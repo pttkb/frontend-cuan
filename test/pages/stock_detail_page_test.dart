@@ -256,6 +256,17 @@ List<CandleItem> _candles(List<String> times) => <CandleItem>[
     }),
 ];
 
+/// Lapisan chart yang sedang tampil dan lama animasinya (ms).
+Map<String, double> _layers(WidgetTester t) {
+  final SfCartesianChart chart = t.widget(find.byType(SfCartesianChart));
+  String name(Object layer) => '${layer.runtimeType}'.split('<').first;
+  return <String, double>{
+    for (final CartesianSeries<dynamic, dynamic> s in chart.series) name(s): s.animationDuration,
+    for (final TechnicalIndicator<dynamic, dynamic> i in chart.indicators)
+      name(i): i.animationDuration,
+  };
+}
+
 /// Tahan candle paling kanan sampai kotak infonya muncul.
 Future<void> _holdLastCandle(WidgetTester t) async {
   final Rect chart = t.getRect(find.byType(SfCartesianChart));
@@ -581,6 +592,115 @@ void main() {
         find.descendant(of: find.byType(Card).first, matching: find.byType(Material)).first,
       );
     });
+  });
+
+  testWidgets('animasi chart: volume dan indikator selesai bersamaan dengan harganya', (t) async {
+    final _Env env = _Env();
+    env.api.candles = <String, List<CandleItem>>{
+      '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+    };
+    await env.start(t);
+    t.view.physicalSize = const Size(2500, 2400); // semua tombol indikator terlihat
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+
+    Future<void> tap(Finder finder) async {
+      await t.tap(finder.last); // label tombol ada dua: pengukur lebar, lalu yang terlihat
+      await _frames(t, const Duration(milliseconds: 600));
+    }
+
+    expect(_layers(t), <String, double>{'CandleSeries': 450, 'ColumnSeries': 450, 'SmaIndicator': 450});
+    await tap(find.text('EMA'));
+    expect(_layers(t), <String, double>{'CandleSeries': 450, 'ColumnSeries': 450, 'EmaIndicator': 450});
+    await tap(find.text('BOLL'));
+    await tap(find.text('RSI'));
+    expect(
+      _layers(t),
+      <String, double>{'CandleSeries': 450, 'BollingerBandIndicator': 450, 'RsiIndicator': 450},
+    );
+    await tap(find.text('MACD'));
+    await tap(find.byIcon(Icons.show_chart));
+    expect(
+      _layers(t),
+      <String, double>{'AreaSeries': 450, 'BollingerBandIndicator': 450, 'MacdIndicator': 450},
+    );
+
+    await env.stop(t);
+  });
+
+  testWidgets('animasi dimatikan di HP: chart tampil tanpa animasi', (t) async {
+    t.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final _Env env = _Env();
+    env.api.candles = <String, List<CandleItem>>{
+      '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+    };
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    expect(_layers(t), <String, double>{'CandleSeries': 0, 'ColumnSeries': 0, 'SmaIndicator': 0});
+
+    await env.stop(t);
+  });
+
+  testWidgets('dibuka ulang sesudah melihat 5m: chart lama tidak tampil sebagai 1D', (t) async {
+    final _Env env = _Env();
+    env.api.candles = <String, List<CandleItem>>{
+      '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      '5m': _candles(<String>['2026-12-09T09:40:00+07:00', '2026-12-09T09:45:00+07:00']),
+    };
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    await t.tap(find.text('5m'));
+    await _frames(t, const Duration(seconds: 1));
+    env.nav.currentState!.pop();
+    await _frames(t, const Duration(seconds: 1));
+
+    env.api
+      ..down = true
+      ..hold = Completer<void>();
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    expect(env.api.candleRequests.last, '1d');
+    await _holdLastCandle(t);
+    expect(find.text('09 Dec 2026, 09:45'), findsOneWidget, reason: 'selama memuat: tetap 5m');
+
+    env.api.hold!.complete();
+    await _frames(t, const Duration(seconds: 1));
+    expect(find.text('Chart gagal dimuat'), findsOneWidget);
+    expect(find.byType(SfCartesianChart), findsNothing);
+
+    await env.stop(t);
+  });
+
+  testWidgets('ganti timeframe gagal: chart bilang gagal, bukan chart timeframe lama', (t) async {
+    final _Env env = _Env();
+    env.api.candles = <String, List<CandleItem>>{
+      '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      '5m': _candles(<String>['2026-12-09T09:40:00+07:00', '2026-12-09T09:45:00+07:00']),
+    };
+    await env.start(t);
+    env.push();
+    await _frames(t, const Duration(seconds: 1));
+    expect(find.byType(SfCartesianChart), findsOneWidget);
+
+    env.api.down = true;
+    await t.tap(find.text('5m'));
+    await _frames(t, const Duration(seconds: 1));
+    expect(find.text('Chart gagal dimuat'), findsOneWidget);
+    expect(find.byType(SfCartesianChart), findsNothing);
+    expect(find.text('1000'), findsOneWidget, reason: 'harga di atas tetap terlihat');
+
+    env.api.down = false;
+    await t.tap(find.text('Coba lagi'));
+    await _frames(t, const Duration(seconds: 1));
+    expect(env.api.candleRequests.last, '5m');
+    await _holdLastCandle(t);
+    expect(find.text('09 Dec 2026, 09:45'), findsOneWidget, reason: 'chart dibingkai sebagai 5m');
+
+    await env.stop(t);
   });
 
   testWidgets('saham yang sama dicari dari halamannya sendiri: harga tetap jalan', (t) async {

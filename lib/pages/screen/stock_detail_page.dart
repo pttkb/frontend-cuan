@@ -66,7 +66,9 @@ class _StockDetailPageState extends State<StockDetailPage> {
   /// Timeframe candle yang sedang tampil di chart. Tertinggal dari
   /// [_rangeIndex] selama candle timeframe baru dimuat, supaya chart lama
   /// (yang meredup) tetap dibingkai sesuai datanya sendiri.
-  int _chartRangeIndex = 5;
+  String _chartRange(StockDetailProvider p) => _ranges.firstWhere(
+    (String range) => _intervalForLabel(range) == p.candleInterval,
+  );
 
   /// Muatan pertama belum selesai: kerangka halaman tampil. Muat ulang sesudah itu hanya mengganti
   /// bagian chart, jadi harga di header tetap terlihat.
@@ -102,15 +104,13 @@ class _StockDetailPageState extends State<StockDetailPage> {
 
   /// Muat semua data saham ini, candle-nya sesuai timeframe yang sedang dipilih.
   Future<void> _load() async {
-    final int range = _rangeIndex;
+    final String range = _ranges[_rangeIndex];
     await _detailProvider.loadAll(
       widget.ticker,
-      candleInterval: _intervalForLabel(_ranges[range]),
-      candleLimit: _limitForLabel(_ranges[range]),
+      candleInterval: _intervalForLabel(range),
+      candleLimit: _limitForLabel(range),
     );
-    if (!mounted) return;
-    if (_firstLoad) setState(() => _firstLoad = false);
-    _chartShows(range);
+    if (mounted && _firstLoad) setState(() => _firstLoad = false);
   }
 
   /// Scroll luar NestedScrollView (header harga + chart).
@@ -150,15 +150,6 @@ class _StockDetailPageState extends State<StockDetailPage> {
   /// Candle ekstra untuk intraday: chart menampilkan candle hari ini saja, candle sebelumnya
   /// jadi warm-up indikator (MACD 12/26/9 butuh ~35 candle sebelum nilai pertamanya).
   static const int _indicatorWarmupBars = 60;
-
-  /// Candle timeframe [range] sudah termuat: bingkai chart mengikutinya.
-  /// Diabaikan kalau user sudah memilih timeframe lain atau muatnya gagal
-  /// (chart masih berisi candle lama).
-  void _chartShows(int range) {
-    if (!mounted || range != _rangeIndex) return;
-    if (context.read<StockDetailProvider>().error != null) return;
-    if (_chartRangeIndex != range) setState(() => _chartRangeIndex = range);
-  }
 
   int _limitForLabel(String label) {
     switch (label) {
@@ -369,8 +360,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                 final limit = _limitForLabel(_ranges[i]);
                                 context
                                     .read<StockDetailProvider>()
-                                    .fetchCandles(interval, limit: limit)
-                                    .then((_) => _chartShows(i));
+                                    .fetchCandles(interval, limit: limit);
                               },
                             ),
                           ),
@@ -401,7 +391,7 @@ class _StockDetailPageState extends State<StockDetailPage> {
                                       candles: p.chartCandles,
                                       isUp: isUp,
                                       isCandle: _isCandle,
-                                      currentRange: _ranges[_chartRangeIndex],
+                                      currentRange: _chartRange(p),
                                       onToggleChartType: () {
                                         setState(() {
                                           _isCandle = !_isCandle;
@@ -1562,6 +1552,12 @@ class _CandleChartCardState extends State<_CandleChartCard> {
     final gridColor = cs.outline.withOpacity(.15);
     final chartColor = widget.isUp ? upColor : downColor;
 
+    // Dipakai semua lapisan chart (harga, volume, indikator) supaya selesai bersamaan; yang tidak
+    // disetel memakai bawaan Syncfusion, 1,5 detik.
+    final double animationMs = MediaQuery.disableAnimationsOf(context)
+        ? 0
+        : 450;
+
     DateTime _fixTime(DateTime dt) {
       final u = dt.toUtc();
       return DateTime(u.year, u.month, u.day, u.hour, u.minute);
@@ -1884,6 +1880,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                           yAxisName: 'volAxis',
                           width: 0.7,
                           spacing: 0,
+                          animationDuration: animationMs,
                           enableTooltip: false,
                           pointColorMapper: (d, _) {
                             final cl = (d.close ?? 0), op = (d.open ?? cl);
@@ -1907,7 +1904,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                           bullColor: upColor,
                           bearColor: downColor,
                           enableSolidCandles: true,
-                          animationDuration: 450,
+                          animationDuration: animationMs,
                         )
                       else
                         AreaSeries<CandleItem, num>(
@@ -1926,7 +1923,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                           ),
-                          animationDuration: 450,
+                          animationDuration: animationMs,
                         ),
                     ],
                     indicators: <TechnicalIndicator<dynamic, num>>[
@@ -1934,18 +1931,20 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                         SmaIndicator<dynamic, num>(
                           seriesName: 'price',
                           period: 14,
+                          animationDuration: animationMs,
                         ),
                       if (widget.showEMA)
                         EmaIndicator<dynamic, num>(
                           seriesName: 'price',
                           period: 14,
+                          animationDuration: animationMs,
                         ),
                       if (widget.showBOLL)
                         BollingerBandIndicator<dynamic, num>(
                           seriesName: 'price',
                           period: 20,
                           standardDeviation: 2,
-                          animationDuration: 450,
+                          animationDuration: animationMs,
                         ),
                       if (widget.showRSI)
                         RsiIndicator<dynamic, num>(
@@ -1957,6 +1956,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                           oversold:
                               20, // 👈 BARU: eksplisit, garis bawah (hijau)
                           showZones: true,
+                          animationDuration: animationMs,
                         ),
                       if (widget.showMACD)
                         MacdIndicator<dynamic, num>(
@@ -1965,6 +1965,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                           longPeriod: 26,
                           period: 9,
                           yAxisName: 'indi',
+                          animationDuration: animationMs,
                         ),
                     ],
                     onTrackballPositionChanging: (args) {

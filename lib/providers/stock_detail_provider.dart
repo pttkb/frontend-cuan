@@ -31,7 +31,9 @@ class StockDetailProvider extends ChangeNotifier {
   /// Jam data hari berjalan di [candles] diambil backend; null = tidak diketahui.
   DateTime? candlesAsOf;
 
-  /// Interval [candles] (dari [loadAll]/[fetchCandles] terakhir yang berhasil).
+  /// Interval [candles] (dari [loadAll]/[fetchCandles] terakhir yang berhasil). Selama timeframe
+  /// baru dimuat, [candles] dan ini masih milik timeframe sebelumnya.
+  String get candleInterval => _candleInterval;
   String _candleInterval = '1m';
   KeyStatsLatest? latest;
   List<DividendItem> dividends = const [];
@@ -141,6 +143,7 @@ class StockDetailProvider extends ChangeNotifier {
     } catch (e) {
       if (seq != _loadSeq) return;
       error = friendlyError(e, fallback: 'Gagal memuat data saham.');
+      if (withCandles && candleSeq == _candleSeq) _candlesFailed(candleInterval);
       debugPrint("Error loadAll: $e");
     } finally {
       if (seq == _loadSeq) {
@@ -174,12 +177,20 @@ class StockDetailProvider extends ChangeNotifier {
     } catch (e) {
       if (seq != _candleSeq) return;
       error = friendlyError(e, fallback: 'Gagal memuat data saham.');
+      _candlesFailed(interval);
     } finally {
       if (seq == _candleSeq) {
         loading = false;
         notifyListeners();
       }
     }
+  }
+
+  /// Candle [interval] gagal dimuat: candle timeframe lain jangan tampil di bawah pilihan itu.
+  void _candlesFailed(String interval) {
+    if (interval == _candleInterval) return;
+    candles = const [];
+    candlesAsOf = null;
   }
 
   Future<void> setTvTimeframe(String ticker, ChartTimeframe timeframe) async {

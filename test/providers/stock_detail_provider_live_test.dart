@@ -22,12 +22,17 @@ class _FakeStocks implements StocksService {
   /// Candle gagal dimuat.
   bool candlesDown = false;
 
+  /// Data sahamnya gagal dimuat (candle tetap bisa).
+  bool detailDown = false;
+
   /// Diisi: `loadAll` menggantung sampai ini selesai.
   Completer<void>? hold;
 
   @override
-  Future<StockDetail> getDetail(String ticker) async =>
-      StockDetail(ticker: ticker, companyName: ticker, lastPrice: 1000, prevClose: 990);
+  Future<StockDetail> getDetail(String ticker) async {
+    if (detailDown) throw Exception('offline');
+    return StockDetail(ticker: ticker, companyName: ticker, lastPrice: 1000, prevClose: 990);
+  }
 
   @override
   Future<CandlePayload> getCandlePayload(String ticker,
@@ -228,6 +233,66 @@ void main() {
     api.candlesDown = false;
     await p.fetchCandles('5m');
     expect(p.error, isNull);
+  });
+
+  test('ganti timeframe gagal: candle timeframe lama dibuang', () async {
+    api.asOf = DateTime.utc(2025, 12, 9, 3, 20);
+    await p.loadAll('BBCA', candleInterval: '15m');
+    expect(p.candles, isNotEmpty);
+    expect(p.candlesAsOf, isNotNull);
+    api.candlesDown = true;
+    await p.fetchCandles('5m');
+    expect(p.candles, isEmpty);
+    expect(p.candlesAsOf, isNull);
+  });
+
+  test('timeframe yang sama dimuat ulang tapi gagal: candle-nya tetap', () async {
+    await p.loadAll('BBCA', candleInterval: '1d');
+    final List<CandleItem> daily = p.candles;
+    api.candlesDown = true;
+    await p.fetchCandles('1d');
+    expect(p.candles, same(daily));
+    expect(p.error, isNotNull);
+  });
+
+  group('seluruh data dimuat ulang tapi gagal', () {
+    test('untuk timeframe lain (halaman dibuka ulang): candle kunjungan lama dibuang', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      api.candlesDown = true;
+      await p.loadAll('BBCA', candleInterval: '1d');
+      expect(p.candles, isEmpty);
+    });
+
+    test('untuk timeframe yang sama: candle-nya tetap', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      final List<CandleItem> minutes = p.candles;
+      api.candlesDown = true;
+      await p.loadAll('BBCA', candleInterval: '15m');
+      expect(p.candles, same(minutes));
+    });
+
+    test('dari Key Statistics (tanpa candle): candle detail saham tetap', () async {
+      await p.loadAll('BBCA', candleInterval: '15m');
+      final List<CandleItem> minutes = p.candles;
+      api.detailDown = true;
+      await p.loadAll('BBCA', withCandles: false);
+      expect(p.error, isNotNull);
+      expect(p.candles, same(minutes));
+    });
+
+    test('timeframe sudah diganti selagi memuat: candle barunya tetap', () async {
+      await p.loadAll('BBCA', candleInterval: '1d');
+      api
+        ..detailDown = true
+        ..hold = Completer<void>();
+      final Future<void> reload = p.loadAll('BBCA', candleInterval: '1d');
+      await p.fetchCandles('15m');
+      final List<CandleItem> minutes = p.candles;
+      api.hold!.complete();
+      await reload;
+      expect(p.error, isNotNull);
+      expect(p.candles, same(minutes));
+    });
   });
 
   /// BBCA dibuka dan menerima harga 1010.
