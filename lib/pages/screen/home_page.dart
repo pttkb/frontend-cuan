@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
 import 'package:cuan_app/components/chart_status_view.dart';
+import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/freshness_label.dart';
 import 'package:cuan_app/components/watchlist_empty_state.dart';
 import 'package:cuan_app/components/skeleton.dart';
@@ -37,6 +38,15 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const List<String> _ihsgRanges = <String>[
+    '1D',
+    '1W',
+    '1M',
+    '3M',
+    'YTD',
+    '1Y',
+  ];
+
   late StocksProvider _stocksProvider;
   late final TabController _tabController = TabController(
     length: 6,
@@ -142,7 +152,7 @@ class _HomePageState extends State<HomePage>
     if (candles.isEmpty) return '-- (--%)';
 
     final p = context.read<StocksProvider>();
-    final is1D = p.indexInterval == '1D';
+    final is1D = p.ihsgCandlesRange == '1D';
 
     double d;
     double pct;
@@ -292,6 +302,9 @@ class _HomePageState extends State<HomePage>
                       final loading = p.loadingIndex;
                       final error = p.errIndex;
                       final data = p.ihsgCandles;
+                      // Bukan p.indexInterval: selama rentang baru dimuat, yang tampil masih
+                      // candle rentang lama.
+                      final String range = p.ihsgCandlesRange;
 
                       // Data kosong = tampilkan status, bukan chart karangan.
                       final candles = data
@@ -331,7 +344,7 @@ class _HomePageState extends State<HomePage>
                       final isUp = () {
                         // Tanpa candle (chart gagal/memuat): arah dari perubahan harian /ws/ihsg.
                         if (!hasData) return (p.ihsgChangePoint ?? 0) >= 0;
-                        if (p.indexInterval == '1D') {
+                        if (range == '1D') {
                           if (p.ihsgChangePoint != null) {
                             return p.ihsgChangePoint! >= 0;
                           }
@@ -363,12 +376,10 @@ class _HomePageState extends State<HomePage>
                       final double? headerValue =
                           p.ihsgLast ?? (hasData ? candles.last.close : null);
                       final String? headerDelta = hasData
-                          ? ((p.indexInterval == '1D' &&
-                                    p.ihsgChangePoint != null)
+                          ? ((range == '1D' && p.ihsgChangePoint != null)
                                 ? _fmtIhsgDelta(p)
                                 : _deltaText(candles))
-                          : (p.indexInterval == '1D' &&
-                                    p.ihsgChangePoint != null
+                          : (range == '1D' && p.ihsgChangePoint != null
                                 ? _fmtIhsgDelta(p)
                                 : null);
 
@@ -451,7 +462,7 @@ class _HomePageState extends State<HomePage>
                                               // Berdetak saat IHSG live berubah;
                                               // ganti rentang (1D/1W/..) tidak.
                                               LivePriceText(
-                                                id: p.indexInterval,
+                                                id: range,
                                                 value: headerValue!,
                                                 text: headerValue
                                                     .toStringAsFixed(0),
@@ -514,26 +525,19 @@ class _HomePageState extends State<HomePage>
                                     ),
                                   ),
                                 ),
-                              const SizedBox(height: 8),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    _chip(context, p, '1D', '1D'),
-                                    const SizedBox(width: 6),
-                                    _chip(context, p, '1W', '1W'),
-                                    const SizedBox(width: 6),
-                                    _chip(context, p, '1M', '1M'),
-                                    const SizedBox(width: 6),
-                                    _chip(context, p, '3M', '3M'),
-                                    const SizedBox(width: 6),
-                                    _chip(context, p, 'YTD', 'YTD'),
-                                    const SizedBox(width: 6),
-                                    _chip(context, p, '1Y', '1Y'),
-                                  ],
+                              const SizedBox(height: 12),
+                              // Sorotan meluncur ke rentang terpilih, sama seperti timeframe di
+                              // detail saham.
+                              ChipSegmentRow(
+                                items: _ihsgRanges,
+                                selectedIndex: _ihsgRanges.indexOf(
+                                  p.indexInterval,
                                 ),
+                                onSelected: (int i) =>
+                                    p.setIndexInterval(_ihsgRanges[i]),
+                                background: cs.surface,
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               if (!hasData)
                                 SizedBox(
                                   height: 200,
@@ -553,6 +557,9 @@ class _HomePageState extends State<HomePage>
                                     opacity: loading ? .45 : 1,
                                     duration: const Duration(milliseconds: 200),
                                     child: _IhsgCandleChart(
+                                      // Rentang baru = chart baru, digambar dari awal; tanpa ini
+                                      // garis lama berubah bentuk di sumbu yang baru.
+                                      key: ValueKey<String>(range),
                                       candles: candles,
                                       upColor: upColor,
                                       downColor: downColor,
@@ -560,7 +567,7 @@ class _HomePageState extends State<HomePage>
                                       isUp: isUp,
                                       baselinePrice: baselinePrice,
                                       isCandle: _isCandle,
-                                      currentRange: p.indexInterval,
+                                      currentRange: range,
                                       prevClose:
                                           (p.ihsgLast != null &&
                                               p.ihsgChangePoint != null)
@@ -716,21 +723,6 @@ class _HomePageState extends State<HomePage>
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _chip(BuildContext context, StocksProvider p, String v, String label) {
-    final cs = Theme.of(context).colorScheme;
-    final selected = p.indexInterval == v;
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => p.setIndexInterval(v),
-      selectedColor: cs.primary.withOpacity(.15),
-      labelStyle: TextStyle(
-        color: selected ? cs.primary : cs.onSurface.withOpacity(.7),
-        fontWeight: FontWeight.w700,
       ),
     );
   }
@@ -1160,6 +1152,7 @@ class _IhsgCandleChart extends StatefulWidget {
   final String currentRange;
   final double? prevClose;
   const _IhsgCandleChart({
+    super.key,
     required this.candles,
     required this.upColor,
     required this.downColor,
@@ -1247,6 +1240,9 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
     final cur = _selected ?? last;
 
     final chartColor = widget.isUp ? widget.upColor : widget.downColor;
+    final double animationMs = MediaQuery.disableAnimationsOf(context)
+        ? 0
+        : 450;
 
     List<Ohlc> validCandles = candles
         .where((c) => c.low > 0 && c.high > 0)
@@ -1456,7 +1452,7 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                       bearColor: widget.downColor,
                       bullColor: widget.upColor,
                       enableSolidCandles: true,
-                      animationDuration: 450,
+                      animationDuration: animationMs,
                     )
                   else
                     AreaSeries<Ohlc, DateTime>(
@@ -1475,7 +1471,7 @@ class _IhsgCandleChartState extends State<_IhsgCandleChart> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                       ),
-                      animationDuration: 450,
+                      animationDuration: animationMs,
                     ),
                 ],
                 onTrackballPositionChanging: (args) {

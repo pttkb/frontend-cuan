@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/data/model/chart_payload.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
@@ -21,15 +24,21 @@ Ohlc _bar(DateTime time) =>
 class _FakeStocks implements StocksService {
   List<StockListItem> watchlist = <StockListItem>[];
 
+  /// Diisi: chart IHSG menggantung sampai ini selesai.
+  Completer<void>? hold;
+
   @override
   Future<ChartPayload> getIhsgChartWithIndicators({
     String interval = '1d',
     int limit = 60,
-  }) async => ChartPayload(
-    candles: interval == '1m'
-        ? <Ohlc>[for (int i = 0; i < 180; i++) _bar(DateTime.utc(2026, 12, 10, 2, i))]
-        : <Ohlc>[for (final int day in <int>[4, 7, 8, 9, 10]) _bar(DateTime.utc(2026, 12, day))],
-  );
+  }) async {
+    await hold?.future;
+    return ChartPayload(
+      candles: interval == '1m'
+          ? <Ohlc>[for (int i = 0; i < 180; i++) _bar(DateTime.utc(2026, 12, 10, 2, i))]
+          : <Ohlc>[for (final int day in <int>[4, 7, 8, 9, 10]) _bar(DateTime.utc(2026, 12, day))],
+    );
+  }
 
   @override
   Future<List<StockListItem>> list({String? filter, int limit = 10}) async =>
@@ -50,6 +59,55 @@ Future<void> _frames(WidgetTester t) async {
   }
 }
 
+/// Home dengan backend dan harga live palsu.
+class _Env {
+  final FakeConnector connect = FakeConnector();
+  final _FakeStocks api = _FakeStocks();
+  late final StocksProvider stocks = StocksProvider(
+    api,
+    _NoAuth(),
+    openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
+  );
+
+  Future<void> start(WidgetTester t) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.5;
+    addTearDown(t.view.reset);
+    await initializeDateFormatting('id_ID');
+    await t.pumpWidget(
+      ChangeNotifierProvider<StocksProvider>.value(
+        value: stocks,
+        child: MaterialApp(theme: AppTheme.light, home: const HomePage()),
+      ),
+    );
+    await _frames(t);
+  }
+
+  /// Koneksi yang masih dipegang app: tersambung, atau menunggu dijawab.
+  List<FakeWebSocket> open() =>
+      connect.sockets.where((FakeWebSocket s) => !s.closedByClient).toList();
+
+  /// Sambungkan semuanya, lalu kirim harga: IHSG 5.288 naik 25, BBCA Rp 6.000.
+  void ticks() {
+    for (final FakeWebSocket s in open()) {
+      s.accept();
+      s.serverSend(
+        s.uri.path == '/ws/ihsg'
+            ? '{"type":"ihsg_tick","data":{"last":5288,"change_point":25,"change_pct":0.48,'
+                  '"data_date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}'
+            : '{"type":"tick","data":{"BBCA":{"last":6000,"change_point":125,"change_pct":2.13,'
+                  '"date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}}',
+      );
+    }
+  }
+
+  Future<void> stop(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    stocks.dispose();
+    await t.pump(const Duration(seconds: 30));
+  }
+}
+
 /// Tulisan di sumbu bawah chart IHSG (digambar di kanvas, jadi tidak bisa dicari dengan find.text).
 List<String> _axisLabels(WidgetTester t) {
   final dynamic axis = t.renderObject(find.byType(DateTimeCategoryAxis));
@@ -58,23 +116,8 @@ List<String> _axisLabels(WidgetTester t) {
 
 void main() {
   testWidgets('sumbu bawah chart IHSG: jam WIB di 1D, tanggal di rentang lain', (t) async {
-    t.view.physicalSize = const Size(1080, 2400);
-    t.view.devicePixelRatio = 2.5;
-    addTearDown(t.view.reset);
-    await initializeDateFormatting('id_ID');
-    final FakeConnector connect = FakeConnector();
-    final StocksProvider stocks = StocksProvider(
-      _FakeStocks(),
-      _NoAuth(),
-      openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
-    );
-    await t.pumpWidget(
-      ChangeNotifierProvider<StocksProvider>.value(
-        value: stocks,
-        child: MaterialApp(theme: AppTheme.light, home: const HomePage()),
-      ),
-    );
-    await _frames(t);
+    final _Env env = _Env();
+    await env.start(t);
 
     final List<String> hours = _axisLabels(t);
     expect(hours.length, greaterThan(1));
@@ -87,57 +130,100 @@ void main() {
     expect(days.first, '04 Dec');
     expect(days, everyElement(matches(RegExp(r'^\d\d Dec$'))));
 
-    await t.pumpWidget(const SizedBox());
-    stocks.dispose();
-    await t.pump(const Duration(seconds: 30));
+    await env.stop(t);
+  });
+
+  group('ganti rentang IHSG', () {
+    testWidgets('sorotan meluncur ke pilihan baru, seperti di detail saham', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      ChipSegmentRow row() => t.widget(find.byType(ChipSegmentRow));
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(row().items, <String>['1D', '1W', '1M', '3M', 'YTD', '1Y']);
+      expect(row().selectedIndex, 0);
+      expect(row().background, AppTheme.lightScheme.surface, reason: 'barisnya di atas kartu');
+
+      await t.tap(find.text('YTD'));
+      await t.pump();
+      expect(row().selectedIndex, 4);
+      expect(env.stocks.indexInterval, 'YTD');
+
+      await env.stop(t);
+    });
+
+    testWidgets('selama dimuat, chart dan perubahannya masih milik rentang lama', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      env.ticks();
+      await _frames(t);
+      const String today = '+25  (+0.48%)';
+      expect(find.text(today), findsOneWidget);
+
+      env.api.hold = Completer<void>();
+      await t.tap(find.text('1W'));
+      await _frames(t);
+      expect(_axisLabels(t).first, '09:00');
+      expect(find.text(today), findsOneWidget);
+
+      env.api.hold!.complete();
+      await _frames(t);
+      expect(_axisLabels(t).first, '04 Dec');
+      expect(find.text('-1717.00  (-24.51%)'), findsOneWidget); // 7005 -> 5288
+
+      await env.stop(t);
+    });
+
+    testWidgets('chart baru beranimasi dari awal; penyegaran berkala tidak', (t) async {
+      final _Env env = _Env();
+      await env.start(t);
+      State<StatefulWidget> chart() => t.state(find.byType(SfCartesianChart));
+      final State<StatefulWidget> day = chart();
+
+      await env.stocks.refreshIndexQuietly();
+      await _frames(t);
+      expect(chart(), same(day));
+
+      await t.tap(find.text('1W'));
+      await _frames(t);
+      expect(chart(), isNot(same(day)));
+
+      await env.stop(t);
+    });
+
+    testWidgets('animasi dimatikan di HP: chart tampil tanpa animasi', (t) async {
+      double duration() =>
+          t.widget<SfCartesianChart>(find.byType(SfCartesianChart)).series.single.animationDuration;
+      final _Env env = _Env();
+      await env.start(t);
+      expect(duration(), 450);
+
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await _frames(t);
+      expect(duration(), 0);
+      await t.tap(find.byIcon(Icons.candlestick_chart));
+      await _frames(t);
+      expect(duration(), 0, reason: 'mode candle');
+
+      await env.stop(t);
+    });
   });
 
   testWidgets('putus: "Menyambung ulang…", lalu data terakhir, di IHSG dan Watchlist', (t) async {
-    t.view.physicalSize = const Size(1080, 2400);
-    t.view.devicePixelRatio = 2.5;
-    addTearDown(t.view.reset);
-    await initializeDateFormatting('id_ID');
-    final FakeConnector connect = FakeConnector();
-    final StocksProvider stocks = StocksProvider(
-      _FakeStocks()
-        ..watchlist = <StockListItem>[
-          StockListItem(ticker: 'BBCA', companyName: 'Bank Central Asia', lastPrice: 6000),
-        ],
-      _NoAuth(),
-      openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
-    );
-    await t.pumpWidget(
-      ChangeNotifierProvider<StocksProvider>.value(
-        value: stocks,
-        child: MaterialApp(theme: AppTheme.light, home: const HomePage()),
-      ),
-    );
-    await _frames(t);
+    final _Env env = _Env();
+    env.api.watchlist = <StockListItem>[
+      StockListItem(ticker: 'BBCA', companyName: 'Bank Central Asia', lastPrice: 6000),
+    ];
+    await env.start(t);
 
-    /// Koneksi yang masih dipegang app: tersambung, atau menunggu dijawab.
-    List<FakeWebSocket> open() =>
-        connect.sockets.where((FakeWebSocket s) => !s.closedByClient).toList();
-
-    void ticks() {
-      for (final FakeWebSocket s in open()) {
-        s.accept();
-        s.serverSend(
-          s.uri.path == '/ws/ihsg'
-              ? '{"type":"ihsg_tick","data":{"last":5288,"change_point":25,"change_pct":0.48,'
-                    '"data_date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}'
-              : '{"type":"tick","data":{"BBCA":{"last":6000,"change_point":125,"change_pct":2.13,'
-                    '"date":"2026-12-08","as_of":"2026-12-08T12:20:00+07:00"}}}',
-        );
-      }
-    }
-
-    expect(open(), hasLength(2));
-    ticks();
+    expect(env.open(), hasLength(2));
+    env.ticks();
     await _frames(t);
     expect(find.textContaining('data Sel, 8 Des'), findsNWidgets(2));
     expect(find.byIcon(Icons.sync_problem), findsNothing);
 
-    for (final FakeWebSocket s in open()) {
+    for (final FakeWebSocket s in env.open()) {
       s.serverClose();
     }
     await t.pump(const Duration(seconds: 6));
@@ -149,16 +235,14 @@ void main() {
     expect(find.text('Menyambung ulang…'), findsNothing);
 
     // Tersambung lagi: kembali ke label biasa.
-    while (open().length < 2) {
+    while (env.open().length < 2) {
       await t.pump(const Duration(seconds: 1));
     }
-    ticks();
+    env.ticks();
     await _frames(t);
     expect(find.textContaining('data Sel, 8 Des'), findsNWidgets(2));
     expect(find.byIcon(Icons.sync_problem), findsNothing);
 
-    await t.pumpWidget(const SizedBox());
-    stocks.dispose();
-    await t.pump(const Duration(seconds: 30));
+    await env.stop(t);
   });
 }

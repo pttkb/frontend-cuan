@@ -207,6 +207,24 @@ void main() {
       expect(q.loadingIndex, isFalse);
     });
 
+    test('ihsgCandlesRange: rentang candle yang tampil, bukan chip yang baru ditekan', () async {
+      expect(q.ihsgCandlesRange, '1D', reason: 'belum ada candle');
+      final Future<void> first = q.fetchIndexCandles();
+      gated.respond('1m/390', 390);
+      await first;
+
+      final Future<void> w = q.setIndexInterval('1W');
+      expect(q.ihsgCandlesRange, '1D', reason: 'candle 1W belum datang');
+      gated.respond('1d/5', 5);
+      await w;
+      expect(q.ihsgCandlesRange, '1W');
+
+      final Future<void> m = q.setIndexInterval('1M');
+      gated.fail('1d/22');
+      await m;
+      expect(q.ihsgCandlesRange, '1M', reason: 'candle 1W sudah dibuang');
+    });
+
     test('muat ulang rentang yang sama gagal: chart lama tetap + pesan galat', () async {
       final Future<void> first = q.fetchIndexCandles();
       gated.respond('1m/390', 390);

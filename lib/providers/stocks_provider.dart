@@ -446,7 +446,9 @@ class StocksProvider extends ChangeNotifier {
   /// diganti cepat (1D -> 1W -> 1M) tidak berakhir menampilkan rentang yang salah.
   int _indexSeq = 0;
 
-  /// Rentang (chip) milik [ihsgCandles] yang sedang tampil.
+  /// Rentang (chip) milik [ihsgCandles] yang sedang tampil: tertinggal dari [indexInterval] selama
+  /// rentang baru dimuat.
+  String get ihsgCandlesRange => _ihsgCandlesRange ?? indexInterval;
   String? _ihsgCandlesRange;
 
   /// Candles IHSG untuk chart di HomePage.

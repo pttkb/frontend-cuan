@@ -12,6 +12,7 @@ class ChipSegmentRow extends StatelessWidget {
     required this.onSelected,
     this.gap = 6,
     this.height = 32,
+    this.background,
   });
 
   final List<String> items;
@@ -19,6 +20,9 @@ class ChipSegmentRow extends StatelessWidget {
   final ValueChanged<int> onSelected;
   final double gap;
   final double height;
+
+  /// Warna di belakang baris ini. Kosong: latar halaman.
+  final Color? background;
 
   static const duration = Duration(milliseconds: 280);
 
@@ -59,7 +63,7 @@ class ChipSegmentRow extends StatelessWidget {
                   ),
                 ),
               ),
-              // 2) Sorotan: warna pekat (sudah dicampur dengan latar halaman)
+              // 2) Sorotan: warna pekat (sudah dicampur dengan latarnya)
               //    supaya tampak sama seperti chip terpilih biasa.
               IgnorePointer(
                 child: TweenAnimationBuilder<double>(
@@ -77,7 +81,8 @@ class ChipSegmentRow extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Color.alphaBlend(
                           cs.primary.withValues(alpha: .12),
-                          Theme.of(context).scaffoldBackgroundColor,
+                          background ??
+                              Theme.of(context).scaffoldBackgroundColor,
                         ),
                         borderRadius: radius,
                         border: Border.all(

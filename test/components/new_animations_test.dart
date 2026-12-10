@@ -131,5 +131,39 @@ void main() {
       expect(highlight(t).left, moreOrLessEquals(chip(t, '5m').left));
       expect(highlight(t).width, moreOrLessEquals(chip(t, '5m').width));
     });
+
+    testWidgets('warna sorotan mengikuti latar di belakang barisnya', (t) async {
+      Future<void> check({Color? background}) async {
+        await t.pumpWidget(
+          _host(
+            ChipSegmentRow(
+              items: ranges,
+              selectedIndex: 0,
+              onSelected: (_) {},
+              background: background,
+            ),
+          ),
+        );
+        final theme = Theme.of(t.element(find.byType(ChipSegmentRow)));
+        final box = t.widget<DecoratedBox>(
+          find
+              .descendant(
+                of: find.byType(IgnorePointer),
+                matching: find.byType(DecoratedBox),
+              )
+              .last,
+        );
+        expect(
+          (box.decoration as BoxDecoration).color,
+          Color.alphaBlend(
+            theme.colorScheme.primary.withValues(alpha: .12),
+            background ?? theme.scaffoldBackgroundColor,
+          ),
+        );
+      }
+
+      await check(); // langsung di atas halaman
+      await check(background: Colors.orange); // di atas kartu
+    });
   });
 }
