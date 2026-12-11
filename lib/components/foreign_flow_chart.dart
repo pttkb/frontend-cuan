@@ -53,13 +53,23 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
   Timer? _hideTimer;
   Offset _touchedAt = Offset.zero;
 
+  /// Arah geseran jari: true ke samping, false menggulir halaman. Null selama masih bisa jadi ketukan.
+  bool? _sideways;
+
   @override
   void dispose() {
     _hideTimer?.cancel();
     super.dispose();
   }
 
-  void _show(Offset at) => _tracker.show(at.dx, at.dy, 'pixel');
+  /// [touch] = posisi jari di layar. Syncfusion menghitung dari bidang grafiknya, yaitu tanpa lebar
+  /// sumbu kiri, jadi posisi di dalam widget ini tidak bisa langsung dipakai.
+  void _show(Offset touch) {
+    final RenderBox? area = _tracker.parentBox;
+    if (area == null) return;
+    final Offset at = area.globalToLocal(touch);
+    _tracker.show(at.dx, at.dy, 'pixel');
+  }
 
   void _hide() {
     _hideTimer?.cancel();
@@ -68,12 +78,18 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
 
   void _onPointerDown(PointerDownEvent event) {
     _hideTimer?.cancel();
-    _touchedAt = event.localPosition;
+    _touchedAt = event.position;
+    _sideways = null;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    final Offset moved = event.position - _touchedAt;
+    if (moved.distance >= kTouchSlop) _sideways ??= moved.dx.abs() > moved.dy.abs();
+    if (_sideways ?? false) _show(event.position);
   }
 
   void _onPointerUp(PointerUpEvent event) {
-    // Jari yang sudah bergeser sedang menggulir halaman atau menggeser grafik, bukan mengetuk.
-    if ((event.localPosition - _touchedAt).distance < kTouchSlop) _show(event.localPosition);
+    if (_sideways == null) _show(event.position);
     _hideTimer?.cancel();
     _hideTimer = Timer(_detailFor, _hide);
   }
@@ -100,10 +116,13 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
           height: 220,
           child: Listener(
             onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
             onPointerUp: _onPointerUp,
             onPointerCancel: (_) => _hide(),
             child: GestureDetector(
-              onHorizontalDragUpdate: (DragUpdateDetails details) => _show(details.localPosition),
+              // Supaya halaman tidak ikut tergulir selagi jari menggeser ke samping. Garisnya digeser
+              // oleh Listener: geseran cepat direbut pengenal pinch milik Syncfusion.
+              onHorizontalDragStart: (_) {},
               child: SfCartesianChart(
                 plotAreaBorderWidth: 0,
                 trackballBehavior: _tracker,

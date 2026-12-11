@@ -1418,6 +1418,32 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
+    testWidgets('garisnya tepat di jari: ketuk dan geser sama dengan tahan', (WidgetTester t) async {
+      await show(t, points(<double>[for (int i = 0; i < 20; i++) 300e6]));
+      double lineX(WidgetTester t) {
+        final TrackballBehavior tracker = t
+            .widget<SfCartesianChart>(find.byType(SfCartesianChart))
+            .trackballBehavior!;
+        return tracker.parentBox!.localToGlobal(Offset(tracker.chartPointInfo.first.xPosition!, 0)).dx;
+      }
+
+      // Lebar satu hari sekitar 25 px, jadi garisnya paling jauh setengahnya dari jari.
+      final double y = onBar(t).dy;
+      for (final double x in <double>[120, 300, 480]) {
+        await t.tapAt(Offset(x, y));
+        await t.pump(const Duration(milliseconds: 100));
+        expect(lineX(t), closeTo(x, 14), reason: 'ketuk di $x');
+
+        final TestGesture finger = await t.startGesture(Offset(x, y));
+        await finger.moveBy(const Offset(40, 0));
+        await t.pump(const Duration(milliseconds: 16));
+        await finger.moveBy(const Offset(10, 0));
+        await t.pump(const Duration(milliseconds: 100));
+        expect(lineX(t), closeTo(x + 50, 14), reason: 'geser ke ${x + 50}');
+        await release(t, finger);
+      }
+    });
+
     testWidgets('geser kanan-kiri tanpa menahan: garis dan rincian ikut jari', (WidgetTester t) async {
       await show(t, points(<double>[-100, 300, -100]));
       await t.tapAt(onBar(t)); // hitungan 3 detik dari ketukan ini tidak berlaku lagi
