@@ -55,14 +55,14 @@ class ForeignFlowSeries {
   );
 }
 
-/// Volume satu hari bursa dalam saham (bukan lot), dipisah asing dan domestik.
-class ForeignFlowVolume {
+/// Beli dan jual satu hari bursa, dipisah asing dan domestik: nilai rupiah, atau volume dalam saham.
+class ForeignFlowSplit {
   final double foreignBuy;
   final double foreignSell;
   final double domesticBuy;
   final double domesticSell;
 
-  const ForeignFlowVolume({
+  const ForeignFlowSplit({
     required this.foreignBuy,
     required this.foreignSell,
     required this.domesticBuy,
@@ -73,16 +73,17 @@ class ForeignFlowVolume {
   double get domestic => domesticBuy + domesticSell;
   double get total => foreign + domestic;
 
-  /// Null kalau salah satu angkanya tidak dikirim server.
-  static ForeignFlowVolume? fromJson(Map<String, dynamic> json) {
-    final double? foreignBuy = _double(json['foreign_buy_volume']);
-    final double? foreignSell = _double(json['foreign_sell_volume']);
-    final double? domesticBuy = _double(json['domestic_buy_volume']);
-    final double? domesticSell = _double(json['domestic_sell_volume']);
+  /// [suffix] = akhiran nama kuncinya ('' untuk rupiah, '_volume' untuk saham). Null kalau salah satu
+  /// angkanya tidak dikirim server.
+  static ForeignFlowSplit? fromJson(Map<String, dynamic> json, String suffix) {
+    final double? foreignBuy = _double(json['foreign_buy$suffix']);
+    final double? foreignSell = _double(json['foreign_sell$suffix']);
+    final double? domesticBuy = _double(json['domestic_buy$suffix']);
+    final double? domesticSell = _double(json['domestic_sell$suffix']);
     if (foreignBuy == null || foreignSell == null || domesticBuy == null || domesticSell == null) {
       return null;
     }
-    return ForeignFlowVolume(
+    return ForeignFlowSplit(
       foreignBuy: foreignBuy,
       foreignSell: foreignSell,
       domesticBuy: domesticBuy,
@@ -103,7 +104,10 @@ class ForeignFlowDay {
   final int? netFreq;
   final double? avgBuy;
   final double? avgSell;
-  final ForeignFlowVolume? volume;
+
+  /// Pembagian asing dan domestik dalam rupiah dan dalam saham.
+  final ForeignFlowSplit? value;
+  final ForeignFlowSplit? volume;
 
   const ForeignFlowDay({
     required this.date,
@@ -116,6 +120,7 @@ class ForeignFlowDay {
     this.netFreq,
     this.avgBuy,
     this.avgSell,
+    this.value,
     this.volume,
   });
 
@@ -133,6 +138,7 @@ class ForeignFlowDay {
     netFreq: (json['net_freq'] as num?)?.toInt(),
     avgBuy: _double(json['avg_buy']),
     avgSell: _double(json['avg_sell']),
-    volume: ForeignFlowVolume.fromJson(json),
+    value: ForeignFlowSplit.fromJson(json, ''),
+    volume: ForeignFlowSplit.fromJson(json, '_volume'),
   );
 }

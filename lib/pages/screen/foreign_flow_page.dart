@@ -42,6 +42,9 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
   ForeignFlowRange _range = ForeignFlowRange.m1;
   DateTime? _selected;
 
+  /// Kartu Foreign-Domestic menampilkan volume, bukan nilai rupiah.
+  bool _showVolume = false;
+
   // Rincian per tanggal selama halaman hidup.
   final Map<DateTime, ForeignFlowDay> _days = <DateTime, ForeignFlowDay>{};
   final Map<DateTime, String> _dayErrors = <DateTime, String>{};
@@ -211,7 +214,8 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
     final ForeignFlowRow selectedRow = _byDate[selected] ?? series.rows.last;
     // Belum ada jawaban dan belum gagal = masih (atau segera) dimuat.
     final bool dayLoading = !_days.containsKey(selected) && !_dayErrors.containsKey(selected);
-    final ForeignFlowVolume? volume = _days[selected]?.volume;
+    final ForeignFlowDay? day = _days[selected];
+    final bool hasSplit = (day?.value?.total ?? 0) > 0 || (day?.volume?.total ?? 0) > 0;
     final String rangeText =
         '${dateFormat.format(foreignFlowRangeStart(_range, series.lastDay))} – '
         '${dateFormat.format(series.lastDay)}';
@@ -229,7 +233,7 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                 ForeignFlowCard(
                   date: selected,
                   net: selectedRow.net,
-                  day: _days[selected],
+                  day: day,
                   loading: dayLoading,
                   error: _dayErrors[selected],
                   onRetry: () => _loadDay(selected),
@@ -238,14 +242,20 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                   SizedBox(height: 12),
                   Shimmer(
                     child: SkeletonBox(
-                      key: ValueKey<String>('volume-skeleton'),
+                      key: ValueKey<String>('fd-skeleton'),
                       height: ForeignDomesticCard.usualHeight,
                       radius: 12,
                     ),
                   ),
-                ] else if (volume != null && volume.total > 0) ...<Widget>[
+                ] else if (hasSplit) ...<Widget>[
                   const SizedBox(height: 12),
-                  ForeignDomesticCard(date: selected, volume: volume),
+                  ForeignDomesticCard(
+                    date: selected,
+                    value: day?.value,
+                    volume: day?.volume,
+                    showVolume: _showVolume,
+                    onShowVolume: (bool show) => setState(() => _showVolume = show),
+                  ),
                 ],
                 const SizedBox(height: 20),
                 Wrap(
