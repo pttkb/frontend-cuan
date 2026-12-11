@@ -51,7 +51,8 @@ const Map<String, List<String>> asOf = <String, List<String>>{
 const String flowSeries =
     '{"ticker":"BBCA","last_day":"2026-12-10","as_of":"2026-12-10T19:31:00+07:00","rows":['
     '{"date":"2026-12-09","net":-51965312500.0,"close":null},'
-    '{"date":"2026-12-10","net":224085987500,"close":6025.0}]}';
+    '{"date":"2026-12-10","net":224085987500,"close":6025.0}],'
+    '"candles":[{"date":"2026-12-10","open":5875.0,"high":6050,"low":5850.0,"close":6025.0}]}';
 const String flowDay =
     '{"date":"2026-12-10","foreign_buy":454182872500.0,"foreign_sell":230096885000.0,'
     '"net":224085987500.0,"foreign_pct":61.09,"domestic_pct":38.91,"net_lot":374241.0,'
@@ -112,6 +113,9 @@ void main() {
     expect(s.rows.last.date, DateTime(2026, 12, 10));
     expect(s.rows.last.net, 224085987500); // bilangan bulat di JSON tetap terbaca
     expect(s.rows.last.close, 6025);
+    final ForeignFlowCandle candle = s.candles.single;
+    expect(candle.date, DateTime(2026, 12, 10));
+    expect((candle.open, candle.high, candle.low, candle.close), (5875, 6050, 5850, 6025));
   });
 
   test('fetchForeignFlow: seri kosong dan jam tarik tanpa zona', () async {
@@ -121,6 +125,7 @@ void main() {
     ).fetchForeignFlow('LMSH');
 
     expect(s.rows, isEmpty);
+    expect(s.candles, isEmpty); // server lama belum mengirimnya
     expect(s.lastDay, DateTime(2026, 12, 10));
     expect(s.asOf, isNull); // tanpa zona jamnya tidak bisa dipastikan
   });

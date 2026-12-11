@@ -84,7 +84,19 @@ ForeignFlowSeries _series({List<ForeignFlowRow>? rows, DateTime? asOf, bool noAs
       lastDay: _lastDay,
       asOf: noAsOf ? null : (asOf ?? DateTime.utc(2026, 12, 10, 12, 31)),
       rows: rows ?? _bbcaRows(),
+      candles: <ForeignFlowCandle>[
+        for (final ForeignFlowRow row in _bbcaRows())
+          if (row.close case final double close) _candle(row.date, close),
+      ],
     );
+
+ForeignFlowCandle _candle(DateTime date, double close, {double? open}) => ForeignFlowCandle(
+  date: date,
+  open: open ?? close - 25,
+  high: close + 50,
+  low: close - 75,
+  close: close,
+);
 
 /// Rincian 10 Des 2026 (Data patokan).
 final ForeignFlowDay _day10 = ForeignFlowDay(
@@ -334,6 +346,36 @@ void main() {
       expect(svc.series, hasLength(1));
       expect(svc.days, hasLength(1));
       expect(t.takeException(), isNull);
+    });
+
+    testWidgets('tombol grafik: batang lalu candle, bertahan saat ganti rentang, tabel tetap', (
+      WidgetTester t,
+    ) async {
+      // Hari bursa terakhir tanpa transaksi asing: hanya ada candlenya.
+      final _FakeStocks svc = await _open(t);
+      svc.series.single.complete(_series(rows: _bbcaRows()..removeLast()));
+      await t.pump();
+      svc.days.single.complete(_day10);
+      await t.pumpAndSettle();
+      expect(_chart(t).showCandles, isFalse);
+      expect(find.byTooltip('Grafik batang net asing'), findsOneWidget);
+
+      await t.ensureVisible(find.byTooltip('Grafik harga dan Foreign Flow'));
+      await t.tap(find.byTooltip('Grafik harga dan Foreign Flow'));
+      await t.pumpAndSettle();
+      expect(_chart(t).showCandles, isTrue);
+      expect(_chart(t).points.where((ForeignFlowPoint p) => p.candle != null), isNotEmpty);
+
+      await t.tap(find.text('1W'));
+      await t.pumpAndSettle();
+      expect(_chart(t).showCandles, isTrue);
+      expect(_chart(t).points.last.date, DateTime(2026, 12, 10));
+
+      await t.tap(find.byTooltip('Grafik batang net asing'));
+      await t.pumpAndSettle();
+      expect(_chart(t).showCandles, isFalse);
+      expect(_chart(t).points.every((ForeignFlowPoint p) => p.candle == null), isTrue);
+      expect(svc.days, hasLength(1), reason: 'tanpa permintaan ke server');
     });
 
     testWidgets('pilih tanggal dari tabel: rincian diminta sekali per tanggal', (WidgetTester t) async {
@@ -1249,12 +1291,12 @@ void main() {
     Offset onBar(WidgetTester t) =>
         t.getCenter(find.byType(SfCartesianChart)) - const Offset(0, 50);
 
-    Future<void> show(WidgetTester t, List<ForeignFlowPoint> data) async {
+    Future<void> show(WidgetTester t, List<ForeignFlowPoint> data, {bool candles = false}) async {
       await t.binding.setSurfaceSize(const Size(600, 500));
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ForeignFlowChart(points: data)),
+          home: Scaffold(body: ForeignFlowChart(points: data, showCandles: candles)),
         ),
       );
       await t.pumpAndSettle();
@@ -1396,6 +1438,87 @@ void main() {
       await t.dragFrom(onBar(t), const Offset(0, -80));
       await t.pumpAndSettle();
       expect(find.text('08 Dec 26'), findsNothing);
+    });
+
+    /// Tiga hari: naik, harga tetap tanpa transaksi asing, dan turun. [without] = hari tanpa candle.
+    List<ForeignFlowPoint> candlePoints({int? without}) => <ForeignFlowPoint>[
+      for (final (int i, (double net, double flow, double open)) in <(double, double, double)>[
+        (300e6, 300e6, 40),
+        (0, 300e6, 50),
+        (-726.8e6, -426.8e6, 70),
+      ].indexed)
+        ForeignFlowPoint(
+          date: DateTime(2026, 12, 7 + i),
+          net: net,
+          flow: flow,
+          candle: i == without ? null : _candle(DateTime(2026, 12, 7 + i), 50, open: open),
+        ),
+    ];
+
+    testWidgets('candle: harga di sumbu kanan, garis Foreign Flow di sumbu kiri', (WidgetTester t) async {
+      final List<ForeignFlowPoint> data = candlePoints();
+      await show(t, data, candles: true);
+
+      final SfCartesianChart chart = t.widget<SfCartesianChart>(find.byType(SfCartesianChart));
+      expect(chart.series, hasLength(2));
+      final CandleSeries<ForeignFlowPoint, DateTime> candles =
+          chart.series.first as CandleSeries<ForeignFlowPoint, DateTime>;
+      expect(candles.yAxisName, 'price');
+      expect(candles.openValueMapper!(data[0], 0), 40);
+      expect(candles.highValueMapper!(data[0], 0), 100);
+      expect(candles.lowValueMapper!(data[0], 0), -25);
+      expect(candles.closeValueMapper!(data[0], 0), 50);
+      expect(
+        <Color?>[for (int i = 0; i < 3; i++) candles.pointColorMapper!(data[i], i)],
+        <Color>[MarketColors.light.up, MarketColors.light.up, MarketColors.light.down],
+      );
+      final LineSeries<ForeignFlowPoint, DateTime> line =
+          chart.series.last as LineSeries<ForeignFlowPoint, DateTime>;
+      expect(line.yAxisName, isNull);
+      expect(<num?>[for (int i = 0; i < 3; i++) line.yValueMapper!(data[i], i)], <num>[300e6, 300e6, -426.8e6]);
+
+      expect((chart.primaryYAxis as NumericAxis).maximum, closeTo(469.48e6, 1));
+      expect(find.text('Harga'), findsOneWidget);
+      expect(find.text('Foreign Flow'), findsOneWidget);
+      expect(find.text('Net F Buy'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('candle ditahan: tanggal, harga, dan Foreign Flow hari itu', (WidgetTester t) async {
+      await show(t, candlePoints(), candles: true);
+      final TestGesture finger = await hold(t, onBar(t));
+      expect(find.text('08 Dec 26'), findsOneWidget);
+      expect(find.text('50'), findsOneWidget);
+      expect(find.text('300 M'), findsOneWidget);
+
+      await finger.moveBy(const Offset(150, 0));
+      await t.pumpAndSettle();
+      expect(find.text('09 Dec 26'), findsOneWidget);
+      expect(find.text('-426.80 M'), findsOneWidget);
+      await finger.up();
+      await t.pumpAndSettle();
+      expect(find.text('09 Dec 26'), findsNothing);
+    });
+
+    testWidgets('candle: hari tanpa candle dan ganti bentuk grafik tidak melempar galat', (
+      WidgetTester t,
+    ) async {
+      for (final int? without in <int?>[0, 1, 2]) {
+        await show(t, candlePoints(without: without), candles: true);
+        expect(t.takeException(), isNull);
+        await show(t, candlePoints(without: without));
+        expect(t.takeException(), isNull);
+      }
+      await show(t, candlePoints(without: 1), candles: true);
+      final TestGesture finger = await hold(t, onBar(t));
+      expect(find.text('08 Dec 26'), findsOneWidget);
+      expect(find.text('Harga'), findsOneWidget); // legenda saja
+      expect(find.text('Foreign Flow'), findsNWidgets(2));
+      await finger.up();
+      await t.pumpAndSettle();
+
+      await show(t, points(<double>[-100, 300, -100], withClose: false), candles: true);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('satu titik dan titik tanpa harga penutupan tidak melempar galat', (WidgetTester t) async {

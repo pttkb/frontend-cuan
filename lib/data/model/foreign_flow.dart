@@ -26,6 +26,31 @@ class ForeignFlowRow {
   );
 }
 
+/// Harga satu hari bursa, rupiah per saham.
+class ForeignFlowCandle {
+  final DateTime date;
+  final double open;
+  final double high;
+  final double low;
+  final double close;
+
+  const ForeignFlowCandle({
+    required this.date,
+    required this.open,
+    required this.high,
+    required this.low,
+    required this.close,
+  });
+
+  factory ForeignFlowCandle.fromJson(Map<String, dynamic> json) => ForeignFlowCandle(
+    date: _tradingDay(json['date']),
+    open: (json['open'] as num).toDouble(),
+    high: (json['high'] as num).toDouble(),
+    low: (json['low'] as num).toDouble(),
+    close: (json['close'] as num).toDouble(),
+  );
+}
+
 /// Seri net asing satu saham, urut tanggal menaik (jaminan backend).
 class ForeignFlowSeries {
   final String ticker;
@@ -37,11 +62,16 @@ class ForeignFlowSeries {
   final DateTime? asOf;
   final List<ForeignFlowRow> rows;
 
+  /// Candle harian sejak baris pertama, termasuk hari tanpa transaksi asing. Kosong kalau server belum
+  /// mengirimnya.
+  final List<ForeignFlowCandle> candles;
+
   const ForeignFlowSeries({
     required this.ticker,
     required this.lastDay,
     this.asOf,
     required this.rows,
+    this.candles = const <ForeignFlowCandle>[],
   });
 
   factory ForeignFlowSeries.fromJson(Map<String, dynamic> json) => ForeignFlowSeries(
@@ -51,6 +81,10 @@ class ForeignFlowSeries {
     rows: <ForeignFlowRow>[
       for (final dynamic row in json['rows'] as List<dynamic>)
         ForeignFlowRow.fromJson(row as Map<String, dynamic>),
+    ],
+    candles: <ForeignFlowCandle>[
+      for (final dynamic candle in json['candles'] as List<dynamic>? ?? const <dynamic>[])
+        ForeignFlowCandle.fromJson(candle as Map<String, dynamic>),
     ],
   );
 }

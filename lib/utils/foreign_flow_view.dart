@@ -21,8 +21,15 @@ class ForeignFlowPoint {
   final double net;
   final double flow;
   final double? close;
+  final ForeignFlowCandle? candle;
 
-  const ForeignFlowPoint({required this.date, required this.net, required this.flow, this.close});
+  const ForeignFlowPoint({
+    required this.date,
+    required this.net,
+    required this.flow,
+    this.close,
+    this.candle,
+  });
 }
 
 /// Tanggal yang sama [months] bulan sebelumnya. Kalau tanggal itu tidak ada di bulan tujuan
@@ -44,19 +51,29 @@ DateTime foreignFlowRangeStart(ForeignFlowRange range, DateTime lastDay) => swit
 };
 
 /// Baris [rows] (urut tanggal menaik) yang masuk rentang, dengan F Flow yang mulai lagi dari nol di
-/// awal rentang.
+/// awal rentang. Kalau [candles] diisi, hari tanpa transaksi asing yang punya candle ikut masuk.
 List<ForeignFlowPoint> foreignFlowView(
   List<ForeignFlowRow> rows,
   ForeignFlowRange range,
-  DateTime lastDay,
-) {
+  DateTime lastDay, {
+  List<ForeignFlowCandle> candles = const <ForeignFlowCandle>[],
+}) {
   final DateTime start = foreignFlowRangeStart(range, lastDay);
   final List<ForeignFlowPoint> points = <ForeignFlowPoint>[];
+  final Map<DateTime, ForeignFlowRow> rowOf = <DateTime, ForeignFlowRow>{
+    for (final ForeignFlowRow row in rows) row.date: row,
+  };
+  final Map<DateTime, ForeignFlowCandle> candleOf = <DateTime, ForeignFlowCandle>{
+    for (final ForeignFlowCandle candle in candles) candle.date: candle,
+  };
   double flow = 0;
-  for (final ForeignFlowRow row in rows) {
-    if (row.date.isBefore(start) || row.date.isAfter(lastDay)) continue;
-    flow += row.net;
-    points.add(ForeignFlowPoint(date: row.date, net: row.net, flow: flow, close: row.close));
+  for (final DateTime day in <DateTime>{...rowOf.keys, ...candleOf.keys}.toList()..sort()) {
+    if (day.isBefore(start) || day.isAfter(lastDay)) continue;
+    final double net = rowOf[day]?.net ?? 0;
+    flow += net;
+    points.add(
+      ForeignFlowPoint(date: day, net: net, flow: flow, close: rowOf[day]?.close, candle: candleOf[day]),
+    );
   }
   return points;
 }
@@ -74,10 +91,12 @@ ForeignFlowScale _scale(double low, double high) {
 /// Sumbu harga: harga terendah sampai tertinggi di [points], ditambah 10% di tiap ujung (sama dengan
 /// Stockbit). Mulai dari nol membuat garisnya hampir rata. Null kalau tidak ada harga sama sekali.
 ForeignFlowScale? foreignFlowPriceScale(List<ForeignFlowPoint> points) {
-  final List<double> closes = <double>[for (final ForeignFlowPoint p in points) ?p.close];
-  if (closes.isEmpty) return null;
-  double low = closes.reduce(math.min);
-  double high = closes.reduce(math.max);
+  final List<double> prices = <double>[
+    for (final ForeignFlowPoint p in points) ...<double>[?p.close, ?p.candle?.low, ?p.candle?.high],
+  ];
+  if (prices.isEmpty) return null;
+  double low = prices.reduce(math.min);
+  double high = prices.reduce(math.max);
   // Jarak antarlabel paling sedikit Rp1, supaya label yang dibulatkan tidak kembar.
   final double pad = math.max((high - low) * .1, (4 - (high - low)) / 2);
   low -= pad;
@@ -86,11 +105,12 @@ ForeignFlowScale? foreignFlowPriceScale(List<ForeignFlowPoint> points) {
   return _scale(low + below, high + below);
 }
 
-/// Sumbu net: nol tepat di tengah, batasnya nilai terbesar ditambah 10% (sama dengan Stockbit).
-ForeignFlowScale foreignFlowNetScale(List<ForeignFlowPoint> points) {
+/// Sumbu net (atau F Flow, kalau [flow]): nol tepat di tengah, batasnya nilai terbesar ditambah 10%
+/// (sama dengan Stockbit).
+ForeignFlowScale foreignFlowNetScale(List<ForeignFlowPoint> points, {bool flow = false}) {
   double peak = 0;
   for (final ForeignFlowPoint p in points) {
-    peak = math.max(peak, p.net.abs());
+    peak = math.max(peak, (flow ? p.flow : p.net).abs());
   }
   final double bound = peak == 0 ? 4 : peak * 1.1;
   return _scale(-bound, bound);

@@ -134,6 +134,31 @@ void main() {
     expect(points.map((ForeignFlowPoint p) => p.close), <double?>[null, 6025]);
   });
 
+  test('candle: hari tanpa transaksi asing ikut, F Flow-nya tetap; di luar rentang tidak ikut', () {
+    ForeignFlowCandle candle(int month, int day) => ForeignFlowCandle(
+      date: DateTime(2026, month, day),
+      open: 40,
+      high: 48,
+      low: 38,
+      close: 45.0 + day,
+    );
+    final List<ForeignFlowPoint> points = foreignFlowView(
+      <ForeignFlowRow>[
+        ForeignFlowRow(date: DateTime(2026, 12, 7), net: 5),
+        ForeignFlowRow(date: DateTime(2026, 12, 8), net: 7),
+      ],
+      ForeignFlowRange.w1,
+      lastDay,
+      candles: <ForeignFlowCandle>[
+        for (final int day in <int>[2, 4, 8, 9, 11]) candle(12, day),
+      ],
+    );
+    expect(points.map((ForeignFlowPoint p) => p.date.day), <int>[4, 7, 8, 9]);
+    expect(points.map((ForeignFlowPoint p) => p.net), <double>[0, 5, 7, 0]);
+    expect(points.map((ForeignFlowPoint p) => p.flow), <double>[0, 5, 12, 12]);
+    expect(points.map((ForeignFlowPoint p) => p.candle?.close), <double?>[49, null, 53, 54]);
+  });
+
   group('skala sumbu grafik (sama dengan Stockbit)', () {
     List<ForeignFlowPoint> points(List<double?> closes, {List<double>? nets}) => <ForeignFlowPoint>[
       for (final (int i, double? close) in closes.indexed)
@@ -174,6 +199,30 @@ void main() {
       expect(labels(scale)[2], 0);
       expect(scale.max, closeTo(495e6, 1));
       expect(scale.min, -scale.max);
+    });
+
+    test('candle: harga dari titik terendah sampai tertinggi, uang dari F Flow', () {
+      // GIAA 10 Nov - 10 Des 2026 di Stockbit: 37, 41, 45, 48, 52 dan +-470 M.
+      final List<ForeignFlowPoint> data = <ForeignFlowPoint>[
+        for (final (int day, double low, double high, double flow) in <(int, double, double, double)>[
+          (1, 38, 40, 0),
+          (2, 45, 51, -426.8e6),
+        ])
+          ForeignFlowPoint(
+            date: DateTime(2026, 12, day),
+            net: 1e9,
+            flow: flow,
+            candle: ForeignFlowCandle(
+              date: DateTime(2026, 12, day),
+              open: low,
+              high: high,
+              low: low,
+              close: low,
+            ),
+          ),
+      ];
+      expect(rounded(foreignFlowPriceScale(data)), <int>[37, 41, 45, 48, 52]);
+      expect(foreignFlowNetScale(data, flow: true).max, closeTo(469.48e6, 1));
     });
 
     test('net: semua nol tetap punya rentang', () {

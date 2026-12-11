@@ -45,6 +45,9 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
   /// Kartu Foreign-Domestic menampilkan volume, bukan nilai rupiah.
   bool _showVolume = false;
 
+  /// Grafik menampilkan candle harga dan garis Foreign Flow, bukan batang net asing.
+  bool _showCandles = false;
+
   // Rincian per tanggal selama halaman hidup.
   final Map<DateTime, ForeignFlowDay> _days = <DateTime, ForeignFlowDay>{};
   final Map<DateTime, String> _dayErrors = <DateTime, String>{};
@@ -258,17 +261,26 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                   ),
                 ],
                 const SizedBox(height: 20),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 2,
+                Row(
                   children: <Widget>[
-                    Text(
-                      'Net Foreign Flow',
-                      style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Net Foreign Flow',
+                            style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(rangeText, style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                        ],
+                      ),
                     ),
-                    Text(rangeText, style: t.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                    const SizedBox(width: 8),
+                    _ChartToggle(
+                      showCandles: _showCandles,
+                      onChanged: (bool show) => setState(() => _showCandles = show),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -289,7 +301,12 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                     ),
                   )
                 else ...<Widget>[
-                  ForeignFlowChart(points: view),
+                  ForeignFlowChart(
+                    points: _showCandles
+                        ? foreignFlowView(series.rows, _range, series.lastDay, candles: series.candles)
+                        : view,
+                    showCandles: _showCandles,
+                  ),
                   const SizedBox(height: 16),
                   const _TableHeader(),
                 ],
@@ -326,6 +343,43 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Tombol pemilih bentuk grafik: batang net asing, atau candle harga dan garis Foreign Flow.
+class _ChartToggle extends StatelessWidget {
+  const _ChartToggle({required this.showCandles, required this.onChanged});
+
+  final bool showCandles;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return SegmentedButton<bool>(
+      segments: const <ButtonSegment<bool>>[
+        ButtonSegment<bool>(
+          value: false,
+          icon: Icon(Icons.bar_chart_rounded, size: 20),
+          tooltip: 'Grafik batang net asing',
+        ),
+        ButtonSegment<bool>(
+          value: true,
+          icon: Icon(Icons.candlestick_chart_rounded, size: 20),
+          tooltip: 'Grafik harga dan Foreign Flow',
+        ),
+      ],
+      selected: <bool>{showCandles},
+      onSelectionChanged: (Set<bool> value) => onChanged(value.single),
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        foregroundColor: cs.onSurfaceVariant,
+        selectedForegroundColor: cs.primary,
+        selectedBackgroundColor: cs.primary.withValues(alpha: .12),
+        side: BorderSide(color: cs.outline.withValues(alpha: .3)),
+      ),
     );
   }
 }

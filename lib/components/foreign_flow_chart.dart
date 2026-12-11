@@ -1,4 +1,5 @@
 import 'package:cuan_app/components/chart_detail_box.dart';
+import 'package:cuan_app/data/model/foreign_flow.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/utils/foreign_flow_view.dart';
 import 'package:cuan_app/utils/number_format.dart';
@@ -7,15 +8,17 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
-/// Grafik Net Foreign Flow (desain 11): batang net asing per hari bursa, hijau untuk net beli dan
-/// merah untuk net jual, ditambah garis harga penutupan di sumbu kanan.
+/// Grafik Net Foreign Flow (desain 11), dua bentuk seperti Stockbit; harga selalu di sumbu kanan:
+/// - batang net asing per hari bursa (hijau net beli, merah net jual) dan garis harga penutupan;
+/// - [showCandles]: candle harga dan garis Foreign Flow (jumlah berjalan net sejak awal rentang).
 ///
 /// Sumbu X memakai kategori tanggal, jadi akhir pekan tidak meninggalkan celah.
 class ForeignFlowChart extends StatefulWidget {
-  const ForeignFlowChart({super.key, required this.points});
+  const ForeignFlowChart({super.key, required this.points, this.showCandles = false});
 
   /// Titik rentang terpilih, urut tanggal menaik.
   final List<ForeignFlowPoint> points;
+  final bool showCandles;
 
   @override
   State<ForeignFlowChart> createState() => _ForeignFlowChartState();
@@ -35,7 +38,7 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
     builder: (BuildContext context, TrackballDetails details) {
       final int? index = details.groupingModeInfo?.currentPointIndices.firstOrNull;
       if (index == null || index >= widget.points.length) return const SizedBox.shrink();
-      return _PointDetail(widget.points[index]);
+      return _PointDetail(widget.points[index], showCandles: widget.showCandles);
     },
   );
 
@@ -49,7 +52,8 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
     final Color grid = cs.outline.withValues(alpha: .15);
     final Color priceColor = cs.onSurface.withValues(alpha: .8);
     final TextStyle axisStyle = TextStyle(fontSize: 10, color: cs.onSurfaceVariant);
-    final ForeignFlowScale netScale = foreignFlowNetScale(points);
+    final Color flowColor = _flowColor(context);
+    final ForeignFlowScale netScale = foreignFlowNetScale(points, flow: widget.showCandles);
     // Null = saham tanpa candle harian di DB: garis harga tidak tergambar, sumbunya disembunyikan.
     final ForeignFlowScale? priceScale = foreignFlowPriceScale(points);
 
@@ -97,29 +101,61 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
                 numberFormat: NumberFormat('#,##0'),
               ),
             ],
+            // Grafik yang trackball-nya aktif harus punya nilai di tiap titik: rinciannya dicari dari
+            // nomor titiknya.
             series: <CartesianSeries<ForeignFlowPoint, DateTime>>[
-              ColumnSeries<ForeignFlowPoint, DateTime>(
-                name: 'net',
-                dataSource: points,
-                xValueMapper: (ForeignFlowPoint p, _) => p.date,
-                yValueMapper: (ForeignFlowPoint p, _) => p.net,
-                pointColorMapper: (ForeignFlowPoint p, _) => p.net >= 0 ? market.up : market.down,
-                width: 0.7,
-                animationDuration: animationMs,
-              ),
-              LineSeries<ForeignFlowPoint, DateTime>(
-                name: 'price',
-                enableTrackball: false, // rinciannya sudah memuat harga
-                dataSource: points,
-                xValueMapper: (ForeignFlowPoint p, _) => p.date,
-                // Hari tanpa harga penutupan: garisnya terputus di titik itu.
-                yValueMapper: (ForeignFlowPoint p, _) => p.close,
-                emptyPointSettings: const EmptyPointSettings(mode: EmptyPointMode.gap),
-                yAxisName: 'price',
-                color: priceColor,
-                width: 1.5,
-                animationDuration: animationMs,
-              ),
+              if (widget.showCandles) ...<CartesianSeries<ForeignFlowPoint, DateTime>>[
+                CandleSeries<ForeignFlowPoint, DateTime>(
+                  name: 'candle',
+                  enableTrackball: false,
+                  dataSource: points,
+                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                  openValueMapper: (ForeignFlowPoint p, _) => p.candle?.open,
+                  highValueMapper: (ForeignFlowPoint p, _) => p.candle?.high,
+                  lowValueMapper: (ForeignFlowPoint p, _) => p.candle?.low,
+                  closeValueMapper: (ForeignFlowPoint p, _) => p.candle?.close,
+                  // Bukan bullColor/bearColor: di sana harga yang tetap ikut merah.
+                  pointColorMapper: (ForeignFlowPoint p, _) => switch (p.candle) {
+                    final ForeignFlowCandle c => c.close >= c.open ? market.up : market.down,
+                    null => null,
+                  },
+                  enableSolidCandles: true,
+                  yAxisName: 'price',
+                  animationDuration: animationMs,
+                ),
+                LineSeries<ForeignFlowPoint, DateTime>(
+                  name: 'flow',
+                  dataSource: points,
+                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                  yValueMapper: (ForeignFlowPoint p, _) => p.flow,
+                  color: flowColor,
+                  width: 2,
+                  animationDuration: animationMs,
+                ),
+              ] else ...<CartesianSeries<ForeignFlowPoint, DateTime>>[
+                ColumnSeries<ForeignFlowPoint, DateTime>(
+                  name: 'net',
+                  dataSource: points,
+                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                  yValueMapper: (ForeignFlowPoint p, _) => p.net,
+                  pointColorMapper: (ForeignFlowPoint p, _) => p.net >= 0 ? market.up : market.down,
+                  width: 0.7,
+                  animationDuration: animationMs,
+                ),
+                LineSeries<ForeignFlowPoint, DateTime>(
+                  name: 'price',
+                  enableTrackball: false, // rinciannya sudah memuat harga
+                  dataSource: points,
+                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                  // Hari tanpa harga penutupan: garisnya terputus di titik itu.
+                  yValueMapper: (ForeignFlowPoint p, _) => p.close,
+                  emptyPointSettings: const EmptyPointSettings(mode: EmptyPointMode.gap),
+                  yAxisName: 'price',
+                  color: priceColor,
+                  width: 1.5,
+                  animationDuration: animationMs,
+                ),
+              ],
             ],
           ),
         ),
@@ -129,9 +165,14 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
           spacing: 16,
           runSpacing: 4,
           children: <Widget>[
-            _Legend(label: 'Harga', color: priceColor, line: true),
-            _Legend(label: 'Net F Buy', color: market.up),
-            _Legend(label: 'Net F Sell', color: market.down),
+            if (widget.showCandles) ...<Widget>[
+              _Legend(label: 'Harga', color: priceColor, icon: Icons.candlestick_chart_rounded),
+              _Legend(label: 'Foreign Flow', color: flowColor, line: true),
+            ] else ...<Widget>[
+              _Legend(label: 'Harga', color: priceColor, line: true),
+              _Legend(label: 'Net F Buy', color: market.up),
+              _Legend(label: 'Net F Sell', color: market.down),
+            ],
           ],
         ),
       ],
@@ -143,11 +184,17 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
 String _money(num value, {int decimals = 1}) =>
     formatRupiahCompact(value, decimals: decimals).replaceFirst('Rp ', '');
 
-/// Rincian satu hari saat grafik ditahan: tanggal, harga penutupan, dan net asing.
+/// Warna garis Foreign Flow: jingga seperti Stockbit, supaya tidak tertukar dengan candle.
+Color _flowColor(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+    ? const Color(0xFFFF9F5A)
+    : const Color(0xFFD9480F);
+
+/// Rincian satu hari saat grafik ditahan: tanggal, harga penutupan, dan net asing (atau Foreign Flow).
 class _PointDetail extends StatelessWidget {
-  const _PointDetail(this.point);
+  const _PointDetail(this.point, {required this.showCandles});
 
   final ForeignFlowPoint point;
+  final bool showCandles;
 
   @override
   Widget build(BuildContext context) {
@@ -156,32 +203,43 @@ class _PointDetail extends StatelessWidget {
     return ChartDetailBox(
       title: DateFormat('dd MMM yy').format(point.date),
       rows: <ChartDetailRow>[
-        if (point.close case final double close)
+        if (point.candle?.close ?? point.close case final double close)
           (
             label: 'Harga',
             value: formatPriceFull(close),
             marker: Theme.of(context).colorScheme.onSurface.withValues(alpha: .8),
             valueColor: null,
           ),
-        (
-          label: buy ? 'Net F Buy' : 'Net F Sell',
-          value: _money(point.net, decimals: 2),
-          marker: buy ? market.up : market.down,
-          valueColor: null,
-        ),
+        if (showCandles)
+          (
+            label: 'Foreign Flow',
+            value: _money(point.flow, decimals: 2),
+            marker: _flowColor(context),
+            valueColor: null,
+          )
+        else
+          (
+            label: buy ? 'Net F Buy' : 'Net F Sell',
+            value: _money(point.net, decimals: 2),
+            marker: buy ? market.up : market.down,
+            valueColor: null,
+          ),
       ],
     );
   }
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend({required this.label, required this.color, this.line = false});
+  const _Legend({required this.label, required this.color, this.line = false, this.icon});
 
   final String label;
   final Color color;
 
-  /// true: penanda garis (harga); false: kotak (batang).
+  /// true: penanda garis; false: kotak (batang).
   final bool line;
+
+  /// Penanda lain, menggantikan garis atau kotak.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -189,11 +247,14 @@ class _Legend extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Container(
-          width: line ? 14 : 10,
-          height: line ? 2 : 10,
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
-        ),
+        if (icon != null)
+          Icon(icon, size: 14, color: color)
+        else
+          Container(
+            width: line ? 14 : 10,
+            height: line ? 2 : 10,
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+          ),
         const SizedBox(width: 6),
         Text(
           label,
