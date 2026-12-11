@@ -19,6 +19,7 @@ import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
+import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/providers/stock_detail_provider.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
@@ -31,6 +32,8 @@ import 'package:provider/provider.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
 import '../support/fake_web_socket.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../support/fake_web_view.dart';
 
 /// Backend palsu: harga BBCA Rp 1.000 (penutupan sebelumnya 990), atau tidak terjangkau.
 class _FakeStocks implements StocksService {
@@ -770,8 +773,12 @@ void main() {
       await env.stop(t);
     }
 
-    testWidgets('ke ikon chart di mode terang (kartunya menyatu dengan latar)', (t) async {
-      await check(t, AppTheme.light, find.byIcon(Icons.show_chart));
+    testWidgets('ke tombol chart di mode terang (kartunya menyatu dengan latar)', (t) async {
+      await check(
+        t,
+        AppTheme.light,
+        find.descendant(of: find.byType(FilledButton), matching: find.byType(Material)).first,
+      );
     });
 
     testWidgets('ke tepi kartu chart di mode gelap', (t) async {
@@ -780,6 +787,47 @@ void main() {
         AppTheme.dark,
         find.descendant(of: find.byType(Card).first, matching: find.byType(Material)).first,
       );
+    });
+  });
+
+  group('tombol TradingView', () {
+    setUp(() => InAppWebViewPlatform.instance = FakeWebViewPlatform());
+
+    Future<_Env> open(WidgetTester t) async {
+      final _Env env = _Env();
+      env.api.candles = <String, List<CandleItem>>{
+        '1d': _candles(<String>['2026-12-08T00:00:00', '2026-12-09T00:00:00']),
+      };
+      await env.start(t, theme: AppTheme.dark);
+      return env;
+    }
+
+    testWidgets('bertuliskan TradingView, membuka chart layar penuh', (t) async {
+      final _Env env = await open(t);
+      env.push();
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.byTooltip('Grafik garis'), findsOneWidget);
+      expect(find.byTooltip('Grafik candle'), findsOneWidget);
+
+      await t.tap(find.widgetWithText(FilledButton, 'TradingView'));
+      await _frames(t, const Duration(seconds: 1));
+      expect(find.byType(TradingViewChartPage), findsOneWidget);
+
+      await env.stop(t);
+    });
+
+    testWidgets('layar 360 dengan huruf 1,3x: tidak meluber', (t) async {
+      final _Env env = await open(t);
+      t.view.physicalSize = Size(360 * t.view.devicePixelRatio, 900 * t.view.devicePixelRatio);
+      t.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      env.push();
+      await _frames(t, const Duration(seconds: 1));
+      expect(t.takeException(), isNull);
+      final Rect button = t.getRect(find.widgetWithText(FilledButton, 'TradingView'));
+      expect(button.right, lessThan(360));
+
+      await env.stop(t);
     });
   });
 

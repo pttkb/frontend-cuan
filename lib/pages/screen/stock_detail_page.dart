@@ -18,6 +18,7 @@ import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/retry_on_reconnect.dart';
+import 'package:cuan_app/components/chart_toggle.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/watch_star.dart';
 import 'package:cuan_app/components/expand_header_on_tab_change.dart';
@@ -1823,35 +1824,39 @@ class _CandleChartCardState extends State<_CandleChartCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          widget.isCandle
-                              ? Icons.show_chart
-                              : Icons.candlestick_chart,
-                          color: cs.onSurface.withOpacity(.6),
-                          size: 20,
-                        ),
-                        onPressed: widget.onToggleChartType,
+                      ChartToggle(
+                        options: const <({IconData icon, String tooltip})>[
+                          (icon: Icons.candlestick_chart, tooltip: 'Grafik candle'),
+                          (icon: Icons.show_chart, tooltip: 'Grafik garis'),
+                        ],
+                        selected: widget.isCandle ? 0 : 1,
+                        onChanged: (_) => widget.onToggleChartType(),
                       ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          Icons.open_in_full,
-                          color: cs.onSurface.withOpacity(.6),
-                          size: 18,
-                        ),
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => TradingViewChartPage(
-                              source: StockChartDataSource(
-                                context.read<StockDetailProvider>(),
-                                widget.ticker,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                            ),
+                            icon: const Icon(Icons.open_in_full, size: 16),
+                            label: const Text('TradingView'),
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => TradingViewChartPage(
+                                  source: StockChartDataSource(
+                                    context.read<StockDetailProvider>(),
+                                    widget.ticker,
+                                  ),
+                                ),
                               ),
                             ),
                           ),

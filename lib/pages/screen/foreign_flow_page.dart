@@ -1,3 +1,4 @@
+import 'package:cuan_app/components/chart_toggle.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:cuan_app/components/foreign_domestic_card.dart';
@@ -277,9 +278,13 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _ChartToggle(
-                      showCandles: _showCandles,
-                      onChanged: (bool show) => setState(() => _showCandles = show),
+                    ChartToggle(
+                      options: const <({IconData icon, String tooltip})>[
+                        (icon: Icons.bar_chart_rounded, tooltip: 'Grafik batang net asing'),
+                        (icon: Icons.candlestick_chart_rounded, tooltip: 'Grafik harga dan Foreign Flow'),
+                      ],
+                      selected: _showCandles ? 1 : 0,
+                      onChanged: (int i) => setState(() => _showCandles = i == 1),
                     ),
                   ],
                 ),
@@ -343,43 +348,6 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Tombol pemilih bentuk grafik: batang net asing, atau candle harga dan garis Foreign Flow.
-class _ChartToggle extends StatelessWidget {
-  const _ChartToggle({required this.showCandles, required this.onChanged});
-
-  final bool showCandles;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return SegmentedButton<bool>(
-      segments: const <ButtonSegment<bool>>[
-        ButtonSegment<bool>(
-          value: false,
-          icon: Icon(Icons.bar_chart_rounded, size: 20),
-          tooltip: 'Grafik batang net asing',
-        ),
-        ButtonSegment<bool>(
-          value: true,
-          icon: Icon(Icons.candlestick_chart_rounded, size: 20),
-          tooltip: 'Grafik harga dan Foreign Flow',
-        ),
-      ],
-      selected: <bool>{showCandles},
-      onSelectionChanged: (Set<bool> value) => onChanged(value.single),
-      showSelectedIcon: false,
-      style: SegmentedButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        foregroundColor: cs.onSurfaceVariant,
-        selectedForegroundColor: cs.primary,
-        selectedBackgroundColor: cs.primary.withValues(alpha: .12),
-        side: BorderSide(color: cs.outline.withValues(alpha: .3)),
-      ),
     );
   }
 }
