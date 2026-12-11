@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cuan_app/data/response/me_response.dart';
 import 'package:cuan_app/pages/menu/settings_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
@@ -88,6 +90,19 @@ void main() {
     ]) {
       expect(_visible(t, find.text(label)), 1, reason: label);
     }
+  });
+
+  testWidgets('versi di bawah menu sama dengan versi APK', (t) async {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final version = RegExp(
+      r'^version: (\S+)\+',
+      multiLine: true,
+    ).firstMatch(pubspec)!.group(1);
+
+    await t.pumpWidget(_app(_FakeAuth(_me()), reduce: true));
+    await t.scrollUntilVisible(find.textContaining('Version'), 300);
+
+    expect(find.text('Cuan – Version $version'), findsOneWidget);
   });
 
   testWidgets('animasi HP dimatikan: semua langsung tampil', (t) async {
