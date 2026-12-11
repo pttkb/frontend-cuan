@@ -55,7 +55,8 @@ const String flowSeries =
 const String flowDay =
     '{"date":"2026-12-10","foreign_buy":454182872500.0,"foreign_sell":230096885000.0,'
     '"net":224085987500.0,"foreign_pct":61.09,"domestic_pct":38.91,"net_lot":374241.0,'
-    '"net_freq":7057,"avg_buy":5986.53,"avg_sell":5985.34}';
+    '"net_freq":7057,"avg_buy":5986.53,"avg_sell":5985.34,"foreign_buy_volume":75867500.0,'
+    '"foreign_sell_volume":38443400.0,"domestic_buy_volume":20000000.0,"domestic_sell_volume":57424100.0}';
 const String flowDayEmpty =
     '{"date":"2026-12-09","foreign_buy":null,"foreign_sell":null,"net":null,"foreign_pct":null,'
     '"domestic_pct":null,"net_lot":null,"net_freq":null,"avg_buy":null,"avg_sell":null}';
@@ -140,6 +141,11 @@ void main() {
     expect(d.avgBuy, 5986.53);
     expect(d.avgSell, 5985.34);
     expect(d.hasDetail, isTrue);
+    final ForeignFlowVolume v = d.volume!;
+    expect(v.foreignBuy, 75867500);
+    expect(v.foreignSell, 38443400);
+    expect(v.domesticBuy, 20000000);
+    expect(v.domesticSell, 57424100);
   });
 
   test('fetchForeignFlowDay: tanpa persen (ringkasan semua investor gagal) tetap punya rincian', () async {
@@ -155,6 +161,7 @@ void main() {
     expect(d.foreignPct, isNull);
     expect(d.domesticPct, isNull);
     expect(d.net, 224085987500);
+    expect(d.volume, isNull); // server lama, atau ringkasan semua investor gagal
   });
 
   test('fetchForeignFlowDay: tanggal dikirim yyyy-MM-dd, jamnya diabaikan', () async {

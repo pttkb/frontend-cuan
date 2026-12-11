@@ -1,5 +1,6 @@
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
+import 'package:cuan_app/components/foreign_domestic_card.dart';
 import 'package:cuan_app/components/foreign_flow_card.dart';
 import 'package:cuan_app/components/foreign_flow_chart.dart';
 import 'package:cuan_app/components/skeleton.dart';
@@ -208,6 +209,9 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
     final List<ForeignFlowPoint> view = foreignFlowView(series.rows, _range, series.lastDay);
     final DateTime selected = _selected ?? series.rows.last.date;
     final ForeignFlowRow selectedRow = _byDate[selected] ?? series.rows.last;
+    // Belum ada jawaban dan belum gagal = masih (atau segera) dimuat.
+    final bool dayLoading = !_days.containsKey(selected) && !_dayErrors.containsKey(selected);
+    final ForeignFlowVolume? volume = _days[selected]?.volume;
     final String rangeText =
         '${dateFormat.format(foreignFlowRangeStart(_range, series.lastDay))} – '
         '${dateFormat.format(series.lastDay)}';
@@ -226,11 +230,23 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                   date: selected,
                   net: selectedRow.net,
                   day: _days[selected],
-                  // Belum ada jawaban dan belum gagal = masih (atau segera) dimuat.
-                  loading: !_days.containsKey(selected) && !_dayErrors.containsKey(selected),
+                  loading: dayLoading,
                   error: _dayErrors[selected],
                   onRetry: () => _loadDay(selected),
                 ),
+                if (dayLoading) ...const <Widget>[
+                  SizedBox(height: 12),
+                  Shimmer(
+                    child: SkeletonBox(
+                      key: ValueKey<String>('volume-skeleton'),
+                      height: ForeignDomesticCard.usualHeight,
+                      radius: 12,
+                    ),
+                  ),
+                ] else if (volume != null && volume.total > 0) ...<Widget>[
+                  const SizedBox(height: 12),
+                  ForeignDomesticCard(date: selected, volume: volume),
+                ],
                 const SizedBox(height: 20),
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,

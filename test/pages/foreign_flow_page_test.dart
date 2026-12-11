@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cuan_app/components/foreign_domestic_card.dart';
 import 'package:cuan_app/components/foreign_flow_card.dart';
 import 'package:cuan_app/components/foreign_flow_chart.dart';
 import 'package:cuan_app/config/app_routes.dart';
@@ -111,6 +112,14 @@ ForeignFlowDay _daySell(DateTime date) => ForeignFlowDay(
   netFreq: -1200,
   avgBuy: 5900.4,
   avgSell: 5910.6,
+);
+
+/// Volume ADRO dari tangkapan layar Stockbit kiriman tim.
+const ForeignFlowVolume _adroVolume = ForeignFlowVolume(
+  foreignBuy: 3560000,
+  foreignSell: 15620000,
+  domesticBuy: 38490000,
+  domesticSell: 26430000,
 );
 
 const String _brake = 'Batas data saham hari ini sudah tercapai. Coba lagi besok.';
@@ -1034,6 +1043,136 @@ void main() {
       );
       expect(_inCard('Asing 61.09%'), findsOneWidget);
       expect(_inCard('Domestik 38.91%'), findsOneWidget);
+    });
+  });
+
+  group('Kartu Foreign-Domestic', () {
+    final Finder card = find.byType(ForeignDomesticCard);
+    Finder inCard(String text) => find.descendant(of: card, matching: find.text(text));
+    Finder segment(String label) => find.byKey(ValueKey<String>('volume-$label'));
+
+    Future<void> show(WidgetTester t, ForeignFlowVolume volume) => t.pumpWidget(
+      _host(ForeignDomesticCard(date: DateTime(2026, 12, 10), volume: volume)),
+    );
+
+    testWidgets('empat volume dan porsinya, sama dengan Stockbit', (WidgetTester t) async {
+      await show(t, _adroVolume);
+
+      expect(inCard('Foreign-Domestic Activity'), findsOneWidget);
+      expect(inCard('Volume (Shares) · 10 Dec 26'), findsOneWidget);
+      for (final (String label, String value, Color color) in <(String, String, Color)>[
+        ('F Buy', '3.56 M', MarketColors.light.up),
+        ('F Sell', '15.62 M', MarketColors.light.down),
+        ('D Buy', '38.49 M', MarketColors.light.up),
+        ('D Sell', '26.43 M', MarketColors.light.down),
+      ]) {
+        expect(inCard(label), findsOneWidget);
+        expect(t.widget<Text>(inCard(value)).style?.color, color, reason: label);
+      }
+      expect(inCard('22.81%'), findsOneWidget); // 19,18 dari 84,10 juta
+      expect(inCard('77.19%'), findsOneWidget);
+    });
+
+    testWidgets('tinggi batang sebanding dengan volumenya, beli di atas jual', (WidgetTester t) async {
+      await show(t, _adroVolume);
+      double height(String label) => t.getSize(segment(label)).height;
+
+      expect(height('F Sell') / height('D Buy'), closeTo(15.62 / 38.49, .01));
+      expect(height('F Buy') / height('D Buy'), closeTo(3.56 / 38.49, .01));
+      expect(height('D Sell') / height('D Buy'), closeTo(26.43 / 38.49, .01));
+      for (final String side in <String>['F', 'D']) {
+        expect(
+          t.getRect(segment('$side Buy')).bottom,
+          lessThanOrEqualTo(t.getRect(segment('$side Sell')).top),
+        );
+      }
+      expect(
+        t.getRect(segment('F Sell')).bottom,
+        t.getRect(segment('D Sell')).bottom,
+        reason: 'kedua batang berdiri di garis yang sama',
+      );
+      expect(t.getRect(segment('F Sell')).right, lessThan(t.getRect(segment('D Sell')).left));
+    });
+
+    testWidgets('sisi yang nol: ditulis 0 tanpa batang; sekecil apa pun tetap terlihat', (
+      WidgetTester t,
+    ) async {
+      await show(
+        t,
+        const ForeignFlowVolume(foreignBuy: 0, foreignSell: 100, domesticBuy: 90000000, domesticSell: 89999900),
+      );
+      expect(inCard('0'), findsOneWidget);
+      expect(segment('F Buy'), findsNothing);
+      expect(t.getSize(segment('F Sell')).height, 2);
+    });
+
+    testWidgets('halaman: di bawah kartu tanggal, ikut tanggal yang dipilih', (WidgetTester t) async {
+      final _FakeStocks svc = await _open(t);
+      svc.series.single.complete(_series());
+      await t.pump();
+      expect(card, findsNothing);
+      svc.days.single.complete(
+        ForeignFlowDay(date: DateTime(2026, 12, 10), foreignBuy: 1, foreignSell: 1, volume: _adroVolume),
+      );
+      await t.pumpAndSettle();
+      expect(inCard('Volume (Shares) · 10 Dec 26'), findsOneWidget);
+      expect(t.getRect(card).top, greaterThan(t.getRect(_card).bottom));
+      expect(t.getRect(card).bottom, lessThan(t.getRect(find.text('Net Foreign Flow')).top));
+
+      await t.tap(_row('2026-12-09'));
+      await t.pump();
+      expect(card, findsNothing, reason: 'angka tanggal lama tidak tampil di tanggal baru');
+      svc.days.last.complete(_daySell(DateTime(2026, 12, 9)));
+      await t.pumpAndSettle();
+      expect(card, findsNothing, reason: 'server tidak mengirim volume');
+    });
+
+    testWidgets('ganti tanggal: halaman tidak bergeser selagi volume dimuat', (WidgetTester t) async {
+      final _FakeStocks svc = await _open(t);
+      svc.series.single.complete(_series());
+      await t.pump();
+      double chartTop() => t.getRect(find.text('Net Foreign Flow')).top;
+      ForeignFlowDay day(int d) => ForeignFlowDay(
+        date: DateTime(2026, 12, d),
+        foreignBuy: 1,
+        foreignSell: 1,
+        volume: _adroVolume,
+      );
+      svc.days.single.complete(day(10));
+      await t.pumpAndSettle();
+      final double cardHeight = t.getSize(card).height;
+
+      await t.tap(_row('2026-12-09'));
+      await t.pump();
+      final double skeleton = t.getSize(find.byKey(const ValueKey<String>('volume-skeleton'))).height;
+      expect(skeleton, closeTo(cardHeight, 24));
+      expect(chartTop(), greaterThan(skeleton));
+    });
+
+    testWidgets('volume nol semua: kartu tidak tampil', (WidgetTester t) async {
+      final _FakeStocks svc = await _open(t);
+      svc.series.single.complete(_series());
+      await t.pump();
+      svc.days.single.complete(
+        ForeignFlowDay(
+          date: DateTime(2026, 12, 10),
+          foreignBuy: 1,
+          foreignSell: 1,
+          volume: const ForeignFlowVolume(foreignBuy: 0, foreignSell: 0, domesticBuy: 0, domesticSell: 0),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(card, findsNothing);
+    });
+
+    testWidgets('layar sempit dengan huruf 1,3x: tidak meluber', (WidgetTester t) async {
+      await t.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        _host(ForeignDomesticCard(date: DateTime(2026, 12, 10), volume: _adroVolume), textScale: 1.3),
+      );
+      expect(t.takeException(), isNull);
+      expect(inCard('38.49 M'), findsOneWidget);
     });
   });
 

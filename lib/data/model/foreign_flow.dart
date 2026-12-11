@@ -55,6 +55,42 @@ class ForeignFlowSeries {
   );
 }
 
+/// Volume satu hari bursa dalam saham (bukan lot), dipisah asing dan domestik.
+class ForeignFlowVolume {
+  final double foreignBuy;
+  final double foreignSell;
+  final double domesticBuy;
+  final double domesticSell;
+
+  const ForeignFlowVolume({
+    required this.foreignBuy,
+    required this.foreignSell,
+    required this.domesticBuy,
+    required this.domesticSell,
+  });
+
+  double get foreign => foreignBuy + foreignSell;
+  double get domestic => domesticBuy + domesticSell;
+  double get total => foreign + domestic;
+
+  /// Null kalau salah satu angkanya tidak dikirim server.
+  static ForeignFlowVolume? fromJson(Map<String, dynamic> json) {
+    final double? foreignBuy = _double(json['foreign_buy_volume']);
+    final double? foreignSell = _double(json['foreign_sell_volume']);
+    final double? domesticBuy = _double(json['domestic_buy_volume']);
+    final double? domesticSell = _double(json['domestic_sell_volume']);
+    if (foreignBuy == null || foreignSell == null || domesticBuy == null || domesticSell == null) {
+      return null;
+    }
+    return ForeignFlowVolume(
+      foreignBuy: foreignBuy,
+      foreignSell: foreignSell,
+      domesticBuy: domesticBuy,
+      domesticSell: domesticSell,
+    );
+  }
+}
+
 /// Rincian asing satu hari bursa. Angka yang tidak ada datanya null, bukan nol.
 class ForeignFlowDay {
   final DateTime date;
@@ -67,6 +103,7 @@ class ForeignFlowDay {
   final int? netFreq;
   final double? avgBuy;
   final double? avgSell;
+  final ForeignFlowVolume? volume;
 
   const ForeignFlowDay({
     required this.date,
@@ -79,6 +116,7 @@ class ForeignFlowDay {
     this.netFreq,
     this.avgBuy,
     this.avgSell,
+    this.volume,
   });
 
   /// False = tanggal itu tidak punya rincian (mis. tidak ada transaksi asing).
@@ -95,5 +133,6 @@ class ForeignFlowDay {
     netFreq: (json['net_freq'] as num?)?.toInt(),
     avgBuy: _double(json['avg_buy']),
     avgSell: _double(json['avg_sell']),
+    volume: ForeignFlowVolume.fromJson(json),
   );
 }
