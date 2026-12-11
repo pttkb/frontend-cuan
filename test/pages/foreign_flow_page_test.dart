@@ -1287,6 +1287,21 @@ void main() {
         ),
     ];
 
+    /// Tiga hari: naik, harga tetap tanpa transaksi asing, dan turun. [without] = hari tanpa candle.
+    List<ForeignFlowPoint> candlePoints({int? without}) => <ForeignFlowPoint>[
+      for (final (int i, (double net, double flow, double open)) in <(double, double, double)>[
+        (300e6, 300e6, 40),
+        (0, 300e6, 50),
+        (-726.8e6, -426.8e6, 70),
+      ].indexed)
+        ForeignFlowPoint(
+          date: DateTime(2026, 12, 7 + i),
+          net: net,
+          flow: flow,
+          candle: i == without ? null : _candle(DateTime(2026, 12, 7 + i), 50, open: open),
+        ),
+    ];
+
     /// Di atas garis nol (tengah grafik), jadi kena batang tengah yang nilainya positif.
     Offset onBar(WidgetTester t) =>
         t.getCenter(find.byType(SfCartesianChart)) - const Offset(0, 50);
@@ -1296,7 +1311,9 @@ void main() {
       addTearDown(() => t.binding.setSurfaceSize(null));
       await t.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: ForeignFlowChart(points: data, showCandles: candles)),
+          home: Scaffold(
+            body: ListView(children: <Widget>[ForeignFlowChart(points: data, showCandles: candles)]),
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -1365,7 +1382,88 @@ void main() {
       return finger;
     }
 
-    testWidgets('tahan grafik: rincian tanggal itu muncul, ikut digeser, hilang saat dilepas', (
+    /// Jari diangkat, lalu ditunggu sampai rinciannya hilang.
+    Future<void> release(WidgetTester t, TestGesture finger) async {
+      await finger.up();
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+    }
+
+    bool lineShown(WidgetTester t) => t
+        .widget<SfCartesianChart>(find.byType(SfCartesianChart))
+        .trackballBehavior!
+        .chartPointInfo
+        .isNotEmpty;
+
+    testWidgets('1x ketuk: garis dan rincian muncul, hilang 3 detik kemudian', (WidgetTester t) async {
+      await show(t, points(<double>[-100, 300, -100]));
+      expect(lineShown(t), isFalse);
+
+      await t.tapAt(onBar(t));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('08 Dec 26'), findsOneWidget);
+      expect(lineShown(t), isTrue);
+
+      // Ketukan kedua: hitungannya mulai lagi.
+      await t.pump(const Duration(seconds: 2));
+      await t.tapAt(onBar(t) + const Offset(150, 0));
+      await t.pump(const Duration(seconds: 2));
+      expect(find.text('08 Dec 26'), findsNothing);
+      expect(find.text('09 Dec 26'), findsOneWidget);
+
+      await t.pump(const Duration(milliseconds: 1100));
+      await t.pumpAndSettle();
+      expect(find.text('09 Dec 26'), findsNothing);
+      expect(lineShown(t), isFalse);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('geser kanan-kiri tanpa menahan: garis dan rincian ikut jari', (WidgetTester t) async {
+      await show(t, points(<double>[-100, 300, -100]));
+      await t.tapAt(onBar(t)); // hitungan 3 detik dari ketukan ini tidak berlaku lagi
+      await t.pump(const Duration(seconds: 1));
+      final TestGesture finger = await t.startGesture(onBar(t));
+      for (final double dx in <double>[30, 60, 60]) {
+        await finger.moveBy(Offset(dx, 0));
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      await t.pump(const Duration(milliseconds: 50));
+      expect(find.text('09 Dec 26'), findsOneWidget);
+      expect(lineShown(t), isTrue);
+
+      for (final double dx in <double>[-60, -60, -60, -60, -60]) {
+        await finger.moveBy(Offset(dx, 0));
+        await t.pump(const Duration(milliseconds: 16));
+        expect(lineShown(t), isTrue);
+      }
+      expect(find.text('07 Dec 26'), findsOneWidget);
+
+      // Jari diam lama: tetap tampil selama masih menempel.
+      await t.pump(const Duration(seconds: 5));
+      expect(lineShown(t), isTrue);
+
+      await release(t, finger);
+      expect(find.text('07 Dec 26'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('ketuk lalu grafik digambar ulang: garis dan rincian hilang bersama', (
+      WidgetTester t,
+    ) async {
+      for (final bool candles in <bool>[false, true]) {
+        await show(t, points(<double>[-100, 300, -100]));
+        await t.tapAt(onBar(t));
+        await t.pump(const Duration(milliseconds: 100));
+        expect(find.text('08 Dec 26'), findsOneWidget);
+
+        await show(t, candles ? candlePoints() : points(<double>[-100, 300, -100]), candles: candles);
+        expect(find.text('08 Dec 26'), findsNothing);
+        expect(lineShown(t), isFalse);
+        expect(t.takeException(), isNull);
+      }
+    });
+
+    testWidgets('tahan grafik: rincian tanggal itu muncul, ikut digeser, hilang sesudah dilepas', (
       WidgetTester t,
     ) async {
       await show(t, points(<double>[-100, 224085987500, -51965312500]));
@@ -1386,8 +1484,7 @@ void main() {
       expect(find.text('Net F Sell'), findsNWidgets(2));
       expect(find.text('-51.97 B'), findsOneWidget);
 
-      await finger.up();
-      await t.pumpAndSettle();
+      await release(t, finger);
       expect(find.text('09 Dec 26'), findsNothing);
       expect(t.takeException(), isNull);
     });
@@ -1409,8 +1506,7 @@ void main() {
         );
         expect(chart.contains(box.topLeft) && chart.contains(box.bottomRight), isTrue, reason: '$date $box');
         tops.add(box.top);
-        await finger.up();
-        await t.pumpAndSettle();
+        await release(t, finger);
       }
       expect(tops, hasLength(1));
       expect(tops.single, lessThan(chart.top + 30));
@@ -1421,39 +1517,23 @@ void main() {
       final TestGesture finger = await hold(t, onBar(t));
       expect(find.text('08 Dec 26'), findsOneWidget);
       expect(find.text('Harga'), findsOneWidget); // legenda saja
-      await finger.up();
-      await t.pumpAndSettle();
+      await release(t, finger);
       expect(t.takeException(), isNull);
     });
 
-    testWidgets('ketuk sebentar atau gulir di atas grafik: rincian tidak muncul', (WidgetTester t) async {
+    testWidgets('gulir di atas grafik: rincian tidak muncul', (WidgetTester t) async {
       await show(t, points(<double>[-100, 300, -100]));
       final TestGesture finger = await t.startGesture(onBar(t));
-      await t.pump(const Duration(milliseconds: 300)); // belum cukup lama untuk dihitung menahan
-      expect(find.text('08 Dec 26'), findsNothing);
+      for (int i = 0; i < 4; i++) {
+        await finger.moveBy(const Offset(2, 30));
+        await t.pump(const Duration(milliseconds: 16));
+        expect(find.text('08 Dec 26'), findsNothing);
+      }
       await finger.up();
       await t.pumpAndSettle();
       expect(find.text('08 Dec 26'), findsNothing);
-
-      await t.dragFrom(onBar(t), const Offset(0, -80));
-      await t.pumpAndSettle();
-      expect(find.text('08 Dec 26'), findsNothing);
+      expect(lineShown(t), isFalse);
     });
-
-    /// Tiga hari: naik, harga tetap tanpa transaksi asing, dan turun. [without] = hari tanpa candle.
-    List<ForeignFlowPoint> candlePoints({int? without}) => <ForeignFlowPoint>[
-      for (final (int i, (double net, double flow, double open)) in <(double, double, double)>[
-        (300e6, 300e6, 40),
-        (0, 300e6, 50),
-        (-726.8e6, -426.8e6, 70),
-      ].indexed)
-        ForeignFlowPoint(
-          date: DateTime(2026, 12, 7 + i),
-          net: net,
-          flow: flow,
-          candle: i == without ? null : _candle(DateTime(2026, 12, 7 + i), 50, open: open),
-        ),
-    ];
 
     testWidgets('candle: harga di sumbu kanan, garis Foreign Flow di sumbu kiri', (WidgetTester t) async {
       final List<ForeignFlowPoint> data = candlePoints();
@@ -1495,8 +1575,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('09 Dec 26'), findsOneWidget);
       expect(find.text('-426.80 M'), findsOneWidget);
-      await finger.up();
-      await t.pumpAndSettle();
+      await release(t, finger);
       expect(find.text('09 Dec 26'), findsNothing);
     });
 
@@ -1514,8 +1593,7 @@ void main() {
       expect(find.text('08 Dec 26'), findsOneWidget);
       expect(find.text('Harga'), findsOneWidget); // legenda saja
       expect(find.text('Foreign Flow'), findsNWidgets(2));
-      await finger.up();
-      await t.pumpAndSettle();
+      await release(t, finger);
 
       await show(t, points(<double>[-100, 300, -100], withClose: false), candles: true);
       expect(t.takeException(), isNull);

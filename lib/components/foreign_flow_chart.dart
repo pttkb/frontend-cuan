@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/data/model/foreign_flow.dart';
 import 'package:cuan_app/styles/market_colors.dart';
 import 'package:cuan_app/utils/foreign_flow_view.dart';
 import 'package:cuan_app/utils/number_format.dart';
 import 'package:cuan_app/utils/rupiah_compact.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
@@ -25,11 +28,17 @@ class ForeignFlowChart extends StatefulWidget {
 }
 
 class _ForeignFlowChartState extends State<ForeignFlowChart> {
-  /// Tahan grafik: garis tegak dan rincian hari itu, ikut digeser, hilang saat dilepas (seperti
+  /// Lama garis dan rinciannya bertahan sesudah jari diangkat, sama dengan grafik IHSG.
+  static const Duration _detailFor = Duration(seconds: 3);
+
+  /// Garis tegak dan rincian satu hari: 1x ketuk, geser kanan-kiri, atau tahan lalu geser (seperti
   /// Stockbit). Datanya sudah ada di app, jadi tidak memakai hit Invezgo.
-  late final TrackballBehavior _hold = TrackballBehavior(
+  ///
+  /// Bukan [ActivationMode.singleTap]: mode itu ikut muncul tiap kali halaman digulir di atas grafik.
+  late final TrackballBehavior _tracker = TrackballBehavior(
     enable: true,
     activationMode: ActivationMode.longPress,
+    shouldAlwaysShow: true, // hilangnya lewat [_hideTimer]
     lineDashArray: const <double>[4, 4],
     lineColor: Colors.grey,
     // Satu kotak di atas grafik, supaya tidak naik-turun mengikuti tinggi batang saat digeser.
@@ -41,7 +50,33 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
       return _PointDetail(widget.points[index], showCandles: widget.showCandles);
     },
   );
+  Timer? _hideTimer;
+  Offset _touchedAt = Offset.zero;
 
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    super.dispose();
+  }
+
+  void _show(Offset at) => _tracker.show(at.dx, at.dy, 'pixel');
+
+  void _hide() {
+    _hideTimer?.cancel();
+    _tracker.hide();
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _hideTimer?.cancel();
+    _touchedAt = event.localPosition;
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    // Jari yang sudah bergeser sedang menggulir halaman atau menggeser grafik, bukan mengetuk.
+    if ((event.localPosition - _touchedAt).distance < kTouchSlop) _show(event.localPosition);
+    _hideTimer?.cancel();
+    _hideTimer = Timer(_detailFor, _hide);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,100 +98,108 @@ class _ForeignFlowChartState extends State<ForeignFlowChart> {
       children: <Widget>[
         SizedBox(
           height: 220,
-          child: SfCartesianChart(
-            plotAreaBorderWidth: 0,
-            trackballBehavior: _hold,
-            backgroundColor: Colors.transparent,
-            margin: EdgeInsets.zero,
-            primaryXAxis: DateTimeCategoryAxis(
-              majorGridLines: const MajorGridLines(width: 0),
-              majorTickLines: const MajorTickLines(width: 0),
-              axisLine: AxisLine(width: 1, color: grid),
-              dateFormat: DateFormat('dd MMM'),
-              labelStyle: axisStyle,
-            ),
-            primaryYAxis: NumericAxis(
-              minimum: netScale.min,
-              maximum: netScale.max,
-              interval: netScale.interval,
-              axisLine: const AxisLine(width: 0),
-              majorTickLines: const MajorTickLines(width: 0),
-              majorGridLines: MajorGridLines(color: grid, width: 1),
-              labelStyle: axisStyle,
-              axisLabelFormatter: (AxisLabelRenderDetails details) =>
-                  ChartAxisLabel(_money(details.value), axisStyle),
-            ),
-            axes: <ChartAxis>[
-              NumericAxis(
-                name: 'price',
-                opposedPosition: true,
-                isVisible: priceScale != null,
-                minimum: priceScale?.min,
-                maximum: priceScale?.max,
-                interval: priceScale?.interval,
-                axisLine: const AxisLine(width: 0),
-                majorTickLines: const MajorTickLines(width: 0),
-                majorGridLines: const MajorGridLines(width: 0),
-                labelStyle: axisStyle,
-                numberFormat: NumberFormat('#,##0'),
+          child: Listener(
+            onPointerDown: _onPointerDown,
+            onPointerUp: _onPointerUp,
+            onPointerCancel: (_) => _hide(),
+            child: GestureDetector(
+              onHorizontalDragUpdate: (DragUpdateDetails details) => _show(details.localPosition),
+              child: SfCartesianChart(
+                plotAreaBorderWidth: 0,
+                trackballBehavior: _tracker,
+                backgroundColor: Colors.transparent,
+                margin: EdgeInsets.zero,
+                primaryXAxis: DateTimeCategoryAxis(
+                  majorGridLines: const MajorGridLines(width: 0),
+                  majorTickLines: const MajorTickLines(width: 0),
+                  axisLine: AxisLine(width: 1, color: grid),
+                  dateFormat: DateFormat('dd MMM'),
+                  labelStyle: axisStyle,
+                ),
+                primaryYAxis: NumericAxis(
+                  minimum: netScale.min,
+                  maximum: netScale.max,
+                  interval: netScale.interval,
+                  axisLine: const AxisLine(width: 0),
+                  majorTickLines: const MajorTickLines(width: 0),
+                  majorGridLines: MajorGridLines(color: grid, width: 1),
+                  labelStyle: axisStyle,
+                  axisLabelFormatter: (AxisLabelRenderDetails details) =>
+                      ChartAxisLabel(_money(details.value), axisStyle),
+                ),
+                axes: <ChartAxis>[
+                  NumericAxis(
+                    name: 'price',
+                    opposedPosition: true,
+                    isVisible: priceScale != null,
+                    minimum: priceScale?.min,
+                    maximum: priceScale?.max,
+                    interval: priceScale?.interval,
+                    axisLine: const AxisLine(width: 0),
+                    majorTickLines: const MajorTickLines(width: 0),
+                    majorGridLines: const MajorGridLines(width: 0),
+                    labelStyle: axisStyle,
+                    numberFormat: NumberFormat('#,##0'),
+                  ),
+                ],
+                // Grafik yang trackball-nya aktif harus punya nilai di tiap titik: rinciannya dicari dari
+                // nomor titiknya.
+                series: <CartesianSeries<ForeignFlowPoint, DateTime>>[
+                  if (widget.showCandles) ...<CartesianSeries<ForeignFlowPoint, DateTime>>[
+                    CandleSeries<ForeignFlowPoint, DateTime>(
+                      name: 'candle',
+                      enableTrackball: false,
+                      dataSource: points,
+                      xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                      openValueMapper: (ForeignFlowPoint p, _) => p.candle?.open,
+                      highValueMapper: (ForeignFlowPoint p, _) => p.candle?.high,
+                      lowValueMapper: (ForeignFlowPoint p, _) => p.candle?.low,
+                      closeValueMapper: (ForeignFlowPoint p, _) => p.candle?.close,
+                      // Bukan bullColor/bearColor: di sana harga yang tetap ikut merah.
+                      pointColorMapper: (ForeignFlowPoint p, _) => switch (p.candle) {
+                        final ForeignFlowCandle c => c.close >= c.open ? market.up : market.down,
+                        null => null,
+                      },
+                      enableSolidCandles: true,
+                      yAxisName: 'price',
+                      animationDuration: animationMs,
+                    ),
+                    LineSeries<ForeignFlowPoint, DateTime>(
+                      name: 'flow',
+                      dataSource: points,
+                      xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                      yValueMapper: (ForeignFlowPoint p, _) => p.flow,
+                      color: flowColor,
+                      width: 2,
+                      animationDuration: animationMs,
+                    ),
+                  ] else ...<CartesianSeries<ForeignFlowPoint, DateTime>>[
+                    ColumnSeries<ForeignFlowPoint, DateTime>(
+                      name: 'net',
+                      dataSource: points,
+                      xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                      yValueMapper: (ForeignFlowPoint p, _) => p.net,
+                      pointColorMapper: (ForeignFlowPoint p, _) => p.net >= 0 ? market.up : market.down,
+                      width: 0.7,
+                      animationDuration: animationMs,
+                    ),
+                    LineSeries<ForeignFlowPoint, DateTime>(
+                      name: 'price',
+                      enableTrackball: false, // rinciannya sudah memuat harga
+                      dataSource: points,
+                      xValueMapper: (ForeignFlowPoint p, _) => p.date,
+                      // Hari tanpa harga penutupan: garisnya terputus di titik itu.
+                      yValueMapper: (ForeignFlowPoint p, _) => p.close,
+                      emptyPointSettings: const EmptyPointSettings(mode: EmptyPointMode.gap),
+                      yAxisName: 'price',
+                      color: priceColor,
+                      width: 1.5,
+                      animationDuration: animationMs,
+                    ),
+                  ],
+                ],
               ),
-            ],
-            // Grafik yang trackball-nya aktif harus punya nilai di tiap titik: rinciannya dicari dari
-            // nomor titiknya.
-            series: <CartesianSeries<ForeignFlowPoint, DateTime>>[
-              if (widget.showCandles) ...<CartesianSeries<ForeignFlowPoint, DateTime>>[
-                CandleSeries<ForeignFlowPoint, DateTime>(
-                  name: 'candle',
-                  enableTrackball: false,
-                  dataSource: points,
-                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
-                  openValueMapper: (ForeignFlowPoint p, _) => p.candle?.open,
-                  highValueMapper: (ForeignFlowPoint p, _) => p.candle?.high,
-                  lowValueMapper: (ForeignFlowPoint p, _) => p.candle?.low,
-                  closeValueMapper: (ForeignFlowPoint p, _) => p.candle?.close,
-                  // Bukan bullColor/bearColor: di sana harga yang tetap ikut merah.
-                  pointColorMapper: (ForeignFlowPoint p, _) => switch (p.candle) {
-                    final ForeignFlowCandle c => c.close >= c.open ? market.up : market.down,
-                    null => null,
-                  },
-                  enableSolidCandles: true,
-                  yAxisName: 'price',
-                  animationDuration: animationMs,
-                ),
-                LineSeries<ForeignFlowPoint, DateTime>(
-                  name: 'flow',
-                  dataSource: points,
-                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
-                  yValueMapper: (ForeignFlowPoint p, _) => p.flow,
-                  color: flowColor,
-                  width: 2,
-                  animationDuration: animationMs,
-                ),
-              ] else ...<CartesianSeries<ForeignFlowPoint, DateTime>>[
-                ColumnSeries<ForeignFlowPoint, DateTime>(
-                  name: 'net',
-                  dataSource: points,
-                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
-                  yValueMapper: (ForeignFlowPoint p, _) => p.net,
-                  pointColorMapper: (ForeignFlowPoint p, _) => p.net >= 0 ? market.up : market.down,
-                  width: 0.7,
-                  animationDuration: animationMs,
-                ),
-                LineSeries<ForeignFlowPoint, DateTime>(
-                  name: 'price',
-                  enableTrackball: false, // rinciannya sudah memuat harga
-                  dataSource: points,
-                  xValueMapper: (ForeignFlowPoint p, _) => p.date,
-                  // Hari tanpa harga penutupan: garisnya terputus di titik itu.
-                  yValueMapper: (ForeignFlowPoint p, _) => p.close,
-                  emptyPointSettings: const EmptyPointSettings(mode: EmptyPointMode.gap),
-                  yAxisName: 'price',
-                  color: priceColor,
-                  width: 1.5,
-                  animationDuration: animationMs,
-                ),
-              ],
-            ],
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -189,7 +232,7 @@ Color _flowColor(BuildContext context) => Theme.of(context).brightness == Bright
     ? const Color(0xFFFF9F5A)
     : const Color(0xFFD9480F);
 
-/// Rincian satu hari saat grafik ditahan: tanggal, harga penutupan, dan net asing (atau Foreign Flow).
+/// Rincian satu hari saat grafik diketuk atau digeser: tanggal, harga penutupan, dan net asing (atau Foreign Flow).
 class _PointDetail extends StatelessWidget {
   const _PointDetail(this.point, {required this.showCandles});
 
