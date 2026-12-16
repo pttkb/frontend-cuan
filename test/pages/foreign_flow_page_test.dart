@@ -22,6 +22,8 @@ class _FakeStocks implements StocksService {
   final List<String> seriesTickers = <String>[];
   final List<Completer<ForeignFlowDay>> days = <Completer<ForeignFlowDay>>[];
   final List<DateTime> dayDates = <DateTime>[];
+  final List<Completer<List<ForeignFlowDay>>> bs = <Completer<List<ForeignFlowDay>>>[];
+  final List<List<DateTime>> bsDates = <List<DateTime>>[];
 
   @override
   Future<ForeignFlowSeries> fetchForeignFlow(String ticker) {
@@ -36,6 +38,14 @@ class _FakeStocks implements StocksService {
     dayDates.add(date);
     final Completer<ForeignFlowDay> c = Completer<ForeignFlowDay>();
     days.add(c);
+    return c.future;
+  }
+
+  @override
+  Future<List<ForeignFlowDay>> fetchForeignFlowBuySell(String ticker, List<DateTime> dates) {
+    bsDates.add(List<DateTime>.of(dates));
+    final Completer<List<ForeignFlowDay>> c = Completer<List<ForeignFlowDay>>();
+    bs.add(c);
     return c.future;
   }
 
@@ -139,6 +149,23 @@ const ForeignFlowSplit _adroVolume = ForeignFlowSplit(
   domesticBuy: 38490000,
   domesticSell: 26430000,
 );
+
+/// Jawab semua permintaan F. Buy/F. Sell yang masih menunggu: 10 Des sama dengan Data patokan, 9 Des
+/// tanpa data, tanggal lain beli 100 B dan jual 200 B.
+void _answerAll(_FakeStocks svc) {
+  for (final (int i, Completer<List<ForeignFlowDay>> c) in svc.bs.indexed) {
+    if (c.isCompleted) continue;
+    c.complete(<ForeignFlowDay>[
+      for (final DateTime d in svc.bsDates[i])
+        if (d == DateTime(2026, 12, 10))
+          ForeignFlowDay(date: d, foreignBuy: 454182872500, foreignSell: 230096885000)
+        else if (d == DateTime(2026, 12, 9))
+          ForeignFlowDay(date: d)
+        else
+          ForeignFlowDay(date: d, foreignBuy: 100000000000, foreignSell: 200000000000),
+    ]);
+  }
+}
 
 const String _brake = 'Batas data saham hari ini sudah tercapai. Coba lagi besok.';
 
@@ -268,16 +295,20 @@ void main() {
       }
       expect(_chart(t).points, hasLength(23));
 
-      for (final String text in <String>['Tanggal', 'Net Asing', 'F Flow']) {
+      for (final String text in <String>['Tanggal', 'F. Buy', 'F. Sell', 'Net Foreign']) {
         expect(find.text(text), findsOneWidget, reason: text);
+      }
+      // F Flow (jumlah berjalan) tidak lagi di tabel; masih dipakai garis grafik candle.
+      for (final String text in <String>['Net Asing', 'F Flow']) {
+        expect(find.text(text), findsNothing, reason: text);
       }
       expect(_rows, findsNWidgets(23));
       expect(_inRow('2026-12-10', '10 Dec 26'), findsOneWidget);
       expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
-      expect(_inRow('2026-12-10', '+Rp 2.48 T'), findsOneWidget);
+      expect(_inRow('2026-12-10', '+Rp 2.48 T'), findsNothing);
       expect(_inRow('2026-12-09', '09 Dec 26'), findsOneWidget);
       expect(_inRow('2026-12-09', '-Rp 51.97 B'), findsOneWidget);
-      expect(_inRow('2026-12-09', '+Rp 2.26 T'), findsOneWidget);
+      expect(_inRow('2026-12-09', '+Rp 2.26 T'), findsNothing);
       // Terbaru di atas.
       expect(t.getTopLeft(_row('2026-12-10')).dy, lessThan(t.getTopLeft(_row('2026-12-09')).dy));
       expect(t.getTopLeft(_row('2026-12-09')).dy, lessThan(t.getTopLeft(_row('2026-11-10')).dy));
@@ -322,10 +353,8 @@ void main() {
       expect(find.text('03 Dec 26 – 10 Dec 26'), findsOneWidget);
       expect(_rows, findsNWidgets(6));
       expect(_chart(t).points, hasLength(6));
-      // F Flow dihitung lagi dari awal rentang.
       expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
-      expect(_inRow('2026-12-10', '-Rp 21.37 B'), findsOneWidget);
-      expect(_inRow('2026-12-03', '-Rp 634.17 B'), findsNWidgets(2));
+      expect(_inRow('2026-12-03', '-Rp 634.17 B'), findsOneWidget);
       expect(_row('2026-12-02'), findsNothing);
       expect(_inCard('10 Dec 26'), findsOneWidget);
       expect(_inCard('Rp 454.18 B'), findsOneWidget);
@@ -418,6 +447,121 @@ void main() {
       expect(_inCard('Rp 151.97 B'), findsOneWidget);
       expect(svc.days, hasLength(2)); // tanggal yang sudah ada tidak diminta lagi
       expect(svc.series, hasLength(1));
+    });
+
+    testWidgets('F. Buy dan F. Sell: baris yang tampil diminta per 10 tanggal, sekali saja', (
+      WidgetTester t,
+    ) async {
+      final _FakeStocks svc = await _loaded(t);
+
+      // Layar tinggi: 23 baris tampil semua, diminta terbaru dulu dalam potongan 10, 10, 3.
+      final List<DateTime> newest = <DateTime>[
+        for (final (String day, double _) in _bbcaNet.reversed) DateTime.parse(day),
+      ];
+      expect(svc.bsDates, <List<DateTime>>[newest.sublist(0, 10), newest.sublist(10, 20), newest.sublist(20)]);
+      // Belum dijawab: ditulis "…", bukan nol.
+      expect(_inRow('2026-12-10', '…'), findsNWidgets(2));
+
+      _answerAll(svc);
+      await t.pumpAndSettle();
+      expect(_inRow('2026-12-10', 'Rp 454.18 B'), findsOneWidget);
+      expect(_inRow('2026-12-10', 'Rp 230.10 B'), findsOneWidget);
+      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
+      // Datanya tidak ada: "–".
+      expect(_inRow('2026-12-09', '–'), findsNWidgets(2));
+      expect(_inRow('2026-12-09', '-Rp 51.97 B'), findsOneWidget);
+      expect(_inRow('2026-12-08', 'Rp 100 B'), findsOneWidget);
+      expect(_inRow('2026-12-08', 'Rp 200 B'), findsOneWidget);
+
+      // Ketuk baris dan ganti rentang ke 1W: tidak ada permintaan tabel baru.
+      await t.tap(_row('2026-12-08'));
+      await t.pump();
+      svc.days.last.complete(_daySell(DateTime(2026, 12, 8)));
+      await t.pumpAndSettle();
+      await t.tap(find.text('1W'));
+      await t.pumpAndSettle();
+      expect(svc.bsDates, hasLength(3));
+      // 3M memunculkan tanggal lebih lama yang belum ada di seri ini, jadi tetap tanpa permintaan baru.
+      await t.tap(find.text('3M'));
+      await t.pumpAndSettle();
+      expect(svc.bsDates, hasLength(3));
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('HP: hanya baris yang tampil yang diminta, sisanya sesudah digulir', (WidgetTester t) async {
+      final _FakeStocks svc = await _loaded(t, size: const Size(360, 800));
+      final int atTop = svc.bsDates.expand((List<DateTime> d) => d).length;
+      expect(atTop, lessThan(23));
+
+      for (int i = 0; i < 8; i++) {
+        await t.drag(find.byType(CustomScrollView), const Offset(0, -400));
+        await t.pumpAndSettle();
+      }
+      final List<DateTime> all = svc.bsDates.expand((List<DateTime> d) => d).toList();
+      expect(all.toSet(), hasLength(23), reason: 'semua baris akhirnya diminta');
+      expect(all, hasLength(23), reason: 'tidak ada tanggal yang diminta dua kali');
+      expect(svc.bsDates.every((List<DateTime> d) => d.isNotEmpty && d.length <= 10), isTrue);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('F. Buy dan F. Sell gagal: ditulis "–", diminta lagi sesudah digulir', (WidgetTester t) async {
+      final _FakeStocks svc = await _loaded(t);
+      for (final Completer<List<ForeignFlowDay>> c in svc.bs) {
+        c.completeError(_status(503, 'x'));
+      }
+      await t.pumpAndSettle();
+      expect(_inRow('2026-12-10', '–'), findsNWidgets(2));
+
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -100));
+      await t.pumpAndSettle();
+      expect(svc.bsDates, hasLength(6));
+      _answerAll(svc);
+      await t.pumpAndSettle();
+      expect(_inRow('2026-12-10', 'Rp 454.18 B'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('tarik untuk segarkan: F. Buy dan F. Sell diminta lagi', (WidgetTester t) async {
+      final _FakeStocks svc = await _loaded(t);
+      _answerAll(svc);
+      await t.pumpAndSettle();
+
+      await t.drag(_card, const Offset(0, 300));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 250));
+      svc.series.last.complete(_series());
+      await t.pump();
+      svc.days.last.complete(_day10);
+      await t.pumpAndSettle();
+      expect(svc.bsDates, hasLength(6));
+      expect(svc.bsDates[3].first, DateTime(2026, 12, 10));
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('layar sempit: kolom angka digeser ke kanan bersama judulnya, Tanggal tetap', (
+      WidgetTester t,
+    ) async {
+      await _loaded(t, size: const Size(320, 640));
+      // Judul tabel di puncak layar, baris-baris terbaru tepat di bawahnya.
+      final ScrollPosition page = t.state<ScrollableState>(find.byType(Scrollable).first).position;
+      page.jumpTo(page.pixels + t.getTopLeft(find.text('Tanggal', skipOffstage: false)).dy - 60);
+      await t.pumpAndSettle();
+      final Finder net = _inRow('2026-12-09', '-Rp 51.97 B');
+      final Offset netBefore = t.getTopLeft(net);
+      final Offset headBefore = t.getTopLeft(find.text('Net Foreign'));
+      final Offset dateBefore = t.getTopLeft(find.text('Tanggal'));
+      final Offset rowDateBefore = t.getTopLeft(_inRow('2026-12-09', '09 Dec 26'));
+      expect(netBefore.dx + t.getSize(net).width, greaterThan(320), reason: 'Net Foreign di luar layar dulu');
+
+      await t.drag(_row('2026-12-09'), const Offset(-200, 0)); // tengah baris = kolom angka
+      await t.pumpAndSettle();
+
+      final double moved = netBefore.dx - t.getTopLeft(net).dx;
+      expect(moved, greaterThan(50));
+      expect(headBefore.dx - t.getTopLeft(find.text('Net Foreign')).dx, moreOrLessEquals(moved));
+      expect(t.getTopLeft(find.text('Tanggal')), dateBefore);
+      expect(t.getTopLeft(_inRow('2026-12-09', '09 Dec 26')), rowDateBefore);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('pilih tanggal jauh di bawah tabel: halaman bergulir ke kartu', (WidgetTester t) async {
@@ -677,8 +821,8 @@ void main() {
 
       expect(_chart(t).points, hasLength(2));
       expect(_rows, findsNWidgets(2));
-      expect(_inRow('2026-12-09', '-Rp 51.97 B'), findsNWidgets(2)); // net dan F Flow sama di baris pertama
-      expect(_inRow('2026-12-10', '+Rp 172.12 B'), findsOneWidget);
+      expect(_inRow('2026-12-09', '-Rp 51.97 B'), findsOneWidget);
+      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
       expect(svc.dayDates, <DateTime>[DateTime(2026, 12, 10)]);
       expect(t.takeException(), isNull);
     });
@@ -688,7 +832,7 @@ void main() {
 
       expect(_chart(t).points, hasLength(1));
       expect(_rows, findsNWidgets(1));
-      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsNWidgets(2)); // net dan F Flow sama
+      expect(_inRow('2026-12-10', '+Rp 224.09 B'), findsOneWidget);
       expect(find.text('Tidak ada transaksi asing pada rentang ini.'), findsNothing);
       expect(svc.dayDates, <DateTime>[DateTime(2026, 12, 10)]);
       expect(t.takeException(), isNull);
@@ -724,7 +868,7 @@ void main() {
       expect(find.text('Tidak ada transaksi asing pada rentang ini.'), findsNothing);
       expect(_rows, findsNWidgets(2));
       expect(_chart(t).points, hasLength(2));
-      expect(_inRow('2026-09-01', '+Rp 3 B'), findsOneWidget);
+      expect(_inRow('2026-09-01', '-Rp 2 B'), findsOneWidget);
 
       await t.tap(find.text('3M'));
       await t.pumpAndSettle();

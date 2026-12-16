@@ -54,6 +54,19 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
   final Map<DateTime, String> _dayErrors = <DateTime, String>{};
   final Set<DateTime> _dayLoading = <DateTime>{};
 
+  // F. Buy dan F. Sell untuk tabel, diminta hanya untuk baris yang sedang dibangun (tampil di layar
+  // ditambah sedikit di bawahnya), paling banyak 10 tanggal per permintaan, sekali per halaman hidup.
+  final Map<DateTime, ForeignFlowDay> _buySell = <DateTime, ForeignFlowDay>{};
+  final Set<DateTime> _buySellLoading = <DateTime>{};
+  final Set<DateTime> _buySellFailed = <DateTime>{};
+  final Set<DateTime> _onScreen = <DateTime>{};
+  bool _buySellScheduled = false;
+
+  /// Naik setiap seri dimuat ulang: jawaban tabel dari muatan sebelumnya diabaikan.
+  int _buySellGen = 0;
+
+  final _HScrollGroup _hScroll = _HScrollGroup();
+
   final ScrollController _scroll = ScrollController();
 
   @override
@@ -92,7 +105,12 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
         // Muat ulang: rincian yang disimpan dikosongkan supaya ikut diminta lagi. Catatan gagal
         // tidak perlu dikosongkan: tanggal yang gagal memang selalu diminta ulang saat dipilih.
         _days.clear();
+        _buySell.clear();
+        _buySellLoading.clear();
+        _buySellFailed.clear();
+        _buySellGen++;
       });
+      _scheduleBuySell();
       final DateTime? selected = _selected;
       if (selected != null) _loadDay(selected);
     } catch (e) {
@@ -133,6 +151,83 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
         _dayErrors[date] = friendlyError(e);
       });
     }
+  }
+
+  void _rowShown(DateTime date) {
+    _onScreen.add(date);
+    _scheduleBuySell();
+  }
+
+  void _rowHidden(DateTime date) => _onScreen.remove(date);
+
+  /// Minta F. Buy/F. Sell sesudah frame ini. Selagi halaman bergulir tidak diminta dulu (baris yang
+  /// hanya dilewati tidak perlu memakan kuota); akhir guliran memintanya lewat [_onScroll].
+  void _scheduleBuySell() {
+    if (_buySellScheduled) return;
+    _buySellScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _buySellScheduled = false;
+      if (!mounted) return;
+      if (_scroll.hasClients && _scroll.position.isScrollingNotifier.value) return;
+      _loadBuySell();
+    });
+  }
+
+  void _loadBuySell() {
+    final List<DateTime> wanted = <DateTime>[
+      for (final DateTime d in _onScreen)
+        if (!_buySell.containsKey(d) && !_buySellLoading.contains(d)) d,
+    ]..sort((DateTime a, DateTime b) => b.compareTo(a)); // terbaru dulu
+    if (wanted.isEmpty) return;
+    setState(() {
+      _buySellLoading.addAll(wanted);
+      _buySellFailed.removeAll(wanted);
+    });
+    for (int i = 0; i < wanted.length; i += _buySellChunk) {
+      final int end = i + _buySellChunk < wanted.length ? i + _buySellChunk : wanted.length;
+      _fetchBuySell(wanted.sublist(i, end));
+    }
+  }
+
+  Future<void> _fetchBuySell(List<DateTime> dates) async {
+    final int gen = _buySellGen;
+    final StocksService svc = context.read<StocksService>();
+    try {
+      final List<ForeignFlowDay> got = await svc.fetchForeignFlowBuySell(_ticker!, dates);
+      if (!mounted || gen != _buySellGen) return;
+      setState(() {
+        _buySellLoading.removeAll(dates);
+        // Tanggal yang tidak ada di jawaban dianggap tanpa data, supaya tidak diminta berulang.
+        for (final DateTime d in dates) {
+          _buySell[d] = ForeignFlowDay(date: d);
+        }
+        for (final ForeignFlowDay day in got) {
+          _buySell[day.date] = day;
+        }
+      });
+    } catch (_) {
+      if (!mounted || gen != _buySellGen) return;
+      setState(() {
+        _buySellLoading.removeAll(dates);
+        _buySellFailed.addAll(dates);
+      });
+    }
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis == Axis.horizontal) return _hScroll.onScroll(n);
+    if (n is ScrollEndNotification && n.depth == 0) _loadBuySell();
+    return false;
+  }
+
+  /// Teks sel F. Buy atau F. Sell: angka, "…" selagi belum dijawab, "–" kalau tidak ada atau gagal.
+  String? _buySellValue(DateTime date, {required bool buy}) {
+    final ForeignFlowDay? day = _buySell[date];
+    if (day == null) return null;
+    return switch (buy ? day.foreignBuy : day.foreignSell) {
+      final double v => formatRupiahCompact(v, decimals: 2),
+      null => _none,
+    };
   }
 
   void _select(DateTime date) {
@@ -224,7 +319,9 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
         '${dateFormat.format(foreignFlowRangeStart(_range, series.lastDay))} – '
         '${dateFormat.format(series.lastDay)}';
 
-    return CustomScrollView(
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: CustomScrollView(
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: <Widget>[
@@ -313,7 +410,7 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
                     showCandles: _showCandles,
                   ),
                   const SizedBox(height: 16),
-                  const _TableHeader(),
+                  _TableHeader(hScroll: _hScroll),
                 ],
               ],
             ),
@@ -326,13 +423,19 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
               itemCount: view.length,
               itemBuilder: (BuildContext context, int i) {
                 final ForeignFlowPoint point = view[view.length - 1 - i]; // terbaru di atas
+                final bool failed = _buySellFailed.contains(point.date);
                 return _FlowRow(
                   key: ValueKey<String>(
                     'foreign-flow-row-${DateFormat('yyyy-MM-dd').format(point.date)}',
                   ),
                   point: point,
                   dateText: dateFormat.format(point.date),
+                  buyText: _buySellValue(point.date, buy: true) ?? (failed ? _none : _pending),
+                  sellText: _buySellValue(point.date, buy: false) ?? (failed ? _none : _pending),
                   selected: point.date == selected,
+                  hScroll: _hScroll,
+                  onShown: _rowShown,
+                  onHidden: _rowHidden,
                   onTap: () => _select(point.date),
                 );
               },
@@ -348,13 +451,91 @@ class _ForeignFlowPageState extends State<ForeignFlowPage> {
           ),
         ),
       ],
+    ),
     );
   }
 }
 
-// Lebar kolom tabel: Tanggal, Net Asing, F Flow.
-const int _dateFlex = 5;
-const int _moneyFlex = 6;
+const int _buySellChunk = 10; // batas backend per permintaan
+const String _pending = '…';
+const String _none = '–';
+
+/// Menyatukan geseran ke kanan semua baris tabel dan judulnya: tiap baris punya guliran sendiri
+/// (baris dibangun malas oleh SliverList), dan geseran satu baris disalin ke yang lain.
+class _HScrollGroup {
+  double _offset = 0;
+  final Set<ScrollController> _controllers = <ScrollController>{};
+
+  ScrollController attach() {
+    final ScrollController c = ScrollController(initialScrollOffset: _offset);
+    _controllers.add(c);
+    return c;
+  }
+
+  void detach(ScrollController c) {
+    _controllers.remove(c);
+    c.dispose();
+  }
+
+  bool onScroll(ScrollNotification n) {
+    if (n is! ScrollUpdateNotification) return false;
+    final double px = n.metrics.pixels;
+    if (px == _offset) return false; // salinan dari baris lain, atau tidak bergeser
+    _offset = px;
+    for (final ScrollController c in _controllers) {
+      if (c.hasClients && c.offset != px) c.jumpTo(px);
+    }
+    return false;
+  }
+}
+
+/// Kolom angka yang bisa digeser ke kanan. Lebar kolom tetap; di layar lebar melebar mengisi ruang.
+class _MoneyColumns extends StatefulWidget {
+  const _MoneyColumns({required this.group, required this.children});
+
+  final _HScrollGroup group;
+  final List<Widget> children;
+
+  @override
+  State<_MoneyColumns> createState() => _MoneyColumnsState();
+}
+
+class _MoneyColumnsState extends State<_MoneyColumns> {
+  late final ScrollController _controller = widget.group.attach();
+
+  @override
+  void dispose() {
+    widget.group.detach(_controller);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (BuildContext context, BoxConstraints box) {
+      const double minWidth = _moneyWidth * 3 + _gap * 2;
+      return SingleChildScrollView(
+        controller: _controller,
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: box.maxWidth > minWidth ? box.maxWidth : minWidth,
+          child: Row(
+            children: <Widget>[
+              for (final (int i, Widget child) in widget.children.indexed) ...<Widget>[
+                if (i > 0) const SizedBox(width: _gap),
+                Expanded(child: child),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+// Lebar kolom tabel: Tanggal tetap di kiri; F. Buy, F. Sell, Net Foreign bisa digeser ke kanan.
+const double _dateWidth = 80;
+const double _moneyWidth = 96;
+const double _gap = 8;
 
 /// Satu sel tabel. Teks yang tidak muat mengecil, bukan terpotong atau meluber.
 class _Cell extends StatelessWidget {
@@ -375,7 +556,9 @@ class _Cell extends StatelessWidget {
 }
 
 class _TableHeader extends StatelessWidget {
-  const _TableHeader();
+  const _TableHeader({required this.hScroll});
+
+  final _HScrollGroup hScroll;
 
   @override
   Widget build(BuildContext context) {
@@ -392,39 +575,81 @@ class _TableHeader extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          Expanded(flex: _dateFlex, child: _Cell('Tanggal', style: style, end: false)),
-          const SizedBox(width: 8),
-          Expanded(flex: _moneyFlex, child: _Cell('Net Asing', style: style)),
-          const SizedBox(width: 8),
-          Expanded(flex: _moneyFlex, child: _Cell('F Flow', style: style)),
+          SizedBox(width: _dateWidth, child: _Cell('Tanggal', style: style, end: false)),
+          const SizedBox(width: _gap),
+          Expanded(
+            child: _MoneyColumns(
+              group: hScroll,
+              children: <Widget>[
+                _Cell('F. Buy', style: style),
+                _Cell('F. Sell', style: style),
+                _Cell('Net Foreign', style: style),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-/// Baris tabel harian. Diketuk: kartu di atas pindah ke tanggal ini.
-class _FlowRow extends StatelessWidget {
+/// Baris tabel harian. Diketuk: kartu di atas pindah ke tanggal ini. Saat dibangun dan dibuang,
+/// halaman diberi tahu supaya F. Buy/F. Sell hanya diminta untuk baris yang tampil.
+class _FlowRow extends StatefulWidget {
   const _FlowRow({
     super.key,
     required this.point,
     required this.dateText,
+    required this.buyText,
+    required this.sellText,
     required this.selected,
+    required this.hScroll,
+    required this.onShown,
+    required this.onHidden,
     required this.onTap,
   });
 
   final ForeignFlowPoint point;
   final String dateText;
+  final String buyText;
+  final String sellText;
   final bool selected;
+  final _HScrollGroup hScroll;
+  final ValueChanged<DateTime> onShown;
+  final ValueChanged<DateTime> onHidden;
   final VoidCallback onTap;
 
   @override
+  State<_FlowRow> createState() => _FlowRowState();
+}
+
+class _FlowRowState extends State<_FlowRow> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onShown(widget.point.date);
+  }
+
+  @override
+  void dispose() {
+    widget.onHidden(widget.point.date);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ForeignFlowPoint point = widget.point;
+    final bool selected = widget.selected;
     final ThemeData theme = Theme.of(context);
     final ColorScheme cs = theme.colorScheme;
     final MarketColors market = MarketColors.of(context);
     final TextStyle? base = theme.textTheme.bodyMedium;
     final BorderRadius radius = BorderRadius.circular(8);
+    // Angka berwarna; "…" dan "–" abu-abu.
+    TextStyle? buySellStyle(String text, Color color) => base?.copyWith(
+      color: text == _pending || text == _none ? cs.onSurfaceVariant : color,
+      fontWeight: FontWeight.w600,
+    );
 
     return Semantics(
       button: true,
@@ -434,41 +659,36 @@ class _FlowRow extends StatelessWidget {
         borderRadius: radius,
         child: InkWell(
           borderRadius: radius,
-          onTap: onTap,
+          onTap: widget.onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Row(
                 children: <Widget>[
-                  Expanded(
-                    flex: _dateFlex,
+                  SizedBox(
+                    width: _dateWidth,
                     child: _Cell(
-                      dateText,
+                      widget.dateText,
                       end: false,
                       style: base?.copyWith(fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: _gap),
                   Expanded(
-                    flex: _moneyFlex,
-                    child: _Cell(
-                      formatRupiahCompact(point.net, withSign: true, decimals: 2),
-                      style: base?.copyWith(
-                        color: market.forChange(point.net),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: _moneyFlex,
-                    child: _Cell(
-                      formatRupiahCompact(point.flow, withSign: true, decimals: 2),
-                      style: base?.copyWith(
-                        color: market.forChange(point.flow),
-                        fontWeight: FontWeight.w600,
-                      ),
+                    child: _MoneyColumns(
+                      group: widget.hScroll,
+                      children: <Widget>[
+                        _Cell(widget.buyText, style: buySellStyle(widget.buyText, market.up)),
+                        _Cell(widget.sellText, style: buySellStyle(widget.sellText, market.down)),
+                        _Cell(
+                          formatRupiahCompact(point.net, withSign: true, decimals: 2),
+                          style: base?.copyWith(
+                            color: market.forChange(point.net),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

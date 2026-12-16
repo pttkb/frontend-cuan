@@ -221,6 +221,21 @@ class StocksService {
     return ForeignFlowDay.fromJson(res.data!);
   }
 
+  /// Beli dan jual asing beberapa tanggal sekaligus untuk tabel harian (backend menerima paling banyak
+  /// 10). Hanya foreignBuy dan foreignSell yang terisi; null kalau datanya belum bisa diambil.
+  Future<List<ForeignFlowDay>> fetchForeignFlowBuySell(String ticker, List<DateTime> dates) async {
+    final res = await _dio.get<List<dynamic>>(
+      '/stocks/$ticker/foreign-flow/days',
+      queryParameters: <String, dynamic>{
+        'dates': <String>[for (final DateTime d in dates) DateFormat('yyyy-MM-dd').format(d)],
+      },
+      options: Options(listFormat: ListFormat.multi),
+    );
+    return <ForeignFlowDay>[
+      for (final dynamic day in res.data!) ForeignFlowDay.fromJson(day as Map<String, dynamic>),
+    ];
+  }
+
   Future<List<Map<String, dynamic>>> listBrokers({
     String? category, // 'local' | 'foreign' | 'bumn'
     String? q,

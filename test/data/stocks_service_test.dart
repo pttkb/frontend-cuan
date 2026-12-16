@@ -159,6 +159,24 @@ void main() {
     expect(rp.domesticSell, 330002250000);
   });
 
+  test('fetchForeignFlowBuySell: banyak tanggal dalam satu permintaan, null tetap null', () async {
+    final _Reply reply = _Reply(
+      '[{"date":"2026-12-10","foreign_buy":454182872500.0,"foreign_sell":230096885000.0},'
+      '{"date":"2026-12-09","foreign_buy":null,"foreign_sell":null}]',
+    );
+    final List<ForeignFlowDay> got = await _service(
+      reply,
+    ).fetchForeignFlowBuySell('BBCA', <DateTime>[DateTime(2026, 12, 10), DateTime(2026, 12, 9)]);
+
+    expect(reply.last!.path, '/stocks/BBCA/foreign-flow/days');
+    expect(reply.last!.uri.query, 'dates=2026-12-10&dates=2026-12-09');
+    expect(got.map((ForeignFlowDay d) => d.date), <DateTime>[DateTime(2026, 12, 10), DateTime(2026, 12, 9)]);
+    expect(got.first.foreignBuy, 454182872500);
+    expect(got.first.foreignSell, 230096885000);
+    expect(got.last.foreignBuy, isNull);
+    expect(got.last.hasDetail, isFalse);
+  });
+
   test('fetchForeignFlowDay: tanpa persen (ringkasan semua investor gagal) tetap punya rincian', () async {
     final ForeignFlowDay d = await _service(
       _Reply(
