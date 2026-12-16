@@ -14,4 +14,10 @@ class CommunityService {
     final res = await _dio.get(ApiPaths.communityLink);
     return CommunityLinkResponse.fromJson(res.data as Map<String, dynamic>);
   }
+
+  /// Link bot Telegram (kode 5 menit) untuk member aktif; bot lalu mencocokkan nomor HP.
+  Future<TelegramStartResponse> startTelegramJoin() async {
+    final res = await _dio.post(ApiPaths.communityTelegramStart);
+    return TelegramStartResponse.fromJson(res.data as Map<String, dynamic>);
+  }
 }

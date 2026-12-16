@@ -34,22 +34,39 @@ class _FakeAuth extends ChangeNotifier implements AuthProvider {
 }
 
 class _FakeCommunity extends ChangeNotifier implements CommunityProvider {
-  @override
-  bool loading = false;
-  @override
-  String? error;
+  _FakeCommunity({this.result});
+
+  /// Hasil joinTelegram: null = sukses, selain itu pesan galat.
+  final String? result;
+  int joinCalls = 0;
 
   @override
-  Future<void> fetchLink() async {}
+  bool joining = false;
+
+  @override
+  Future<String?> joinTelegram() async {
+    joinCalls++;
+    return result;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Widget _app(_FakeAuth auth, {bool reduce = false}) => MultiProvider(
+const _confirmText =
+    'Kamu akan dibawa ke bot Telegram Cuan untuk mencocokkan nomor HP. '
+    'Setelah cocok, bot mengirim link grup yang berlaku 5 menit.';
+
+Widget _app(
+  _FakeAuth auth, {
+  bool reduce = false,
+  _FakeCommunity? community,
+}) => MultiProvider(
   providers: [
     ChangeNotifierProvider<AuthProvider>.value(value: auth),
-    ChangeNotifierProvider<CommunityProvider>.value(value: _FakeCommunity()),
+    ChangeNotifierProvider<CommunityProvider>.value(
+      value: community ?? _FakeCommunity(),
+    ),
   ],
   child: MaterialApp(
     builder: (context, child) => MediaQuery(
@@ -146,6 +163,66 @@ void main() {
     await t.pump(const Duration(milliseconds: 150));
     expect(_iconScale(t), 1);
     await t.pumpAndSettle();
+  });
+
+  testWidgets('member melihat tombol Masuk Grup Telegram, non-member tidak', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(600, 1100));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(_app(_FakeAuth(_me(member: true))));
+    await t.pumpAndSettle();
+    expect(find.text('Masuk Grup Telegram'), findsOneWidget);
+
+    await t.pumpWidget(_app(_FakeAuth(_me(member: false))));
+    await t.pumpAndSettle();
+    expect(find.text('Masuk Grup Telegram'), findsNothing);
+    expect(find.text('Join Sekarang!'), findsOneWidget);
+  });
+
+  testWidgets('tap: lembar konfirmasi, Lanjutkan memanggil joinTelegram sekali', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(600, 1100));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final community = _FakeCommunity();
+    await t.pumpWidget(
+      _app(_FakeAuth(_me(member: true)), community: community),
+    );
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Masuk Grup Telegram'));
+    await t.pumpAndSettle();
+    expect(find.text(_confirmText), findsOneWidget);
+    expect(community.joinCalls, 0);
+
+    await t.tap(find.text('Lanjutkan'));
+    await t.pumpAndSettle();
+    expect(community.joinCalls, 1);
+    expect(find.text(_confirmText), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('galat dari joinTelegram tampil di SnackBar', (t) async {
+    await t.binding.setSurfaceSize(const Size(600, 1100));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    const msg = 'Isi nomor HP di Profil dulu, lalu coba lagi.';
+    await t.pumpWidget(
+      _app(
+        _FakeAuth(_me(member: true)),
+        community: _FakeCommunity(result: msg),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Masuk Grup Telegram'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lanjutkan'));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byType(SnackBar), matching: find.text(msg)),
+      findsOneWidget,
+    );
   });
 
   testWidgets('animasi HP dimatikan: langsung tampil dan langsung berganti', (

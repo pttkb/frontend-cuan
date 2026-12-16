@@ -28,6 +28,7 @@ class ApiPaths {
   static String journalAccess(String id) => '/journals/$id/access';
 
   static const communityLink = '/community/link';
+  static const communityTelegramStart = '/community/telegram/start';
 
   static const search = '/search';
 

@@ -6,13 +6,9 @@ import 'package:cuan_app/providers/community_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class CommunityPage extends StatefulWidget {
   const CommunityPage({super.key});
-
-  // GANTI ke link grup resmi kamu
-  static final Uri _communityUri = Uri.parse('https://example.com/community');
 
   @override
   State<CommunityPage> createState() => _CommunityPageState();
@@ -31,25 +27,10 @@ class _CommunityPageState extends State<CommunityPage> {
     _knownMember = member;
   }
 
-  Future<void> _openCommunityLink(BuildContext context) async {
-    final ok = await canLaunchUrl(CommunityPage._communityUri);
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tidak dapat membuka tautan komunitas.')),
-      );
-      return;
-    }
-    await launchUrl(
-      CommunityPage._communityUri,
-      mode: LaunchMode.externalApplication,
-    );
-  }
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<CommunityProvider>().fetchLink();
       // Kalau app dibuka tanpa sinyal, profil belum ada: ambil lagi supaya member tidak
       // ditawari "Join" padahal sudah aktif.
       final auth = context.read<AuthProvider>();
@@ -90,7 +71,8 @@ class _CommunityPageState extends State<CommunityPage> {
                         Icon(Icons.info_outline, color: cs.primary, size: 48),
                         const SizedBox(height: 14),
                         Text(
-                          'Anda akan diarahkan ke grup resmi di luar aplikasi.',
+                          'Kamu akan dibawa ke bot Telegram Cuan untuk mencocokkan nomor HP. '
+                          'Setelah cocok, bot mengirim link grup yang berlaku 5 menit.',
                           textAlign: TextAlign.center,
                           style: tt.bodyMedium?.copyWith(
                             color: cs.onSurface.withValues(alpha: .85),
@@ -104,7 +86,11 @@ class _CommunityPageState extends State<CommunityPage> {
                           height: 50,
                           onPressed: () async {
                             Navigator.pop(context);
-                            await p.openLink(context);
+                            final err = await p.joinTelegram();
+                            if (!mounted || err == null) return;
+                            ScaffoldMessenger.of(
+                              this.context,
+                            ).showSnackBar(SnackBar(content: Text(err)));
                           },
                         ),
                       ],
@@ -238,14 +224,6 @@ class _CommunityPageState extends State<CommunityPage> {
           ),
 
           const SizedBox(height: 24),
-          if (p.error != null) ...[
-            Text(
-              p.error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: cs.error),
-            ),
-            const SizedBox(height: 8),
-          ],
           // CTA: tombol Join berganti halus jadi kartu member (mis. setelah
           // bayar lalu kembali ke sini).
           stagger(
@@ -264,17 +242,29 @@ class _CommunityPageState extends State<CommunityPage> {
                 ),
               ),
               child: isMember
-                  ? _MembershipCard(
+                  ? Column(
                       key: const ValueKey('member'),
-                      memberUntil: me?.memberUntil,
-                      celebrate: _celebrate,
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _MembershipCard(
+                          memberUntil: me?.memberUntil,
+                          celebrate: _celebrate,
+                        ),
+                        const SizedBox(height: 14),
+                        AppButton(
+                          label: 'Masuk Grup Telegram',
+                          loadingLabel: 'Membuka Telegram…',
+                          loading: p.joining,
+                          height: 54,
+                          onPressed: () => _showConfirmSheet(context),
+                        ),
+                      ],
                     )
                   : KeyedSubtree(
                       key: const ValueKey('join'),
                       child: AppButton(
                         label: "Join Sekarang!",
-                        loadingLabel: "Memuat…",
-                        loading: p.loading,
                         height: 54,
                         onPressed: () async {
                           final paid = await Navigator.push<bool>(
