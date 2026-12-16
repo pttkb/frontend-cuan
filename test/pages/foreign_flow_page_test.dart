@@ -538,6 +538,18 @@ void main() {
       expect(t.takeException(), isNull);
     });
 
+    testWidgets('HP 411dp: ketiga kolom angka muat tanpa digeser', (WidgetTester t) async {
+      await _loaded(t, size: const Size(411, 2400));
+      final double right = 411 - 16.0; // tepi kanan isi halaman
+      for (final String text in <String>['Net Foreign', 'F. Sell']) {
+        final Finder f = find.text(text);
+        expect(t.getTopRight(f).dx, lessThanOrEqualTo(right), reason: text);
+      }
+      final Finder net = _inRow('2026-12-10', '+Rp 224.09 B');
+      expect(t.getTopRight(net).dx, lessThanOrEqualTo(right));
+      expect(t.getSize(net).width, greaterThan(70), reason: 'tidak dikecilkan sampai sulit dibaca');
+    });
+
     testWidgets('layar sempit: kolom angka digeser ke kanan bersama judulnya, Tanggal tetap', (
       WidgetTester t,
     ) async {

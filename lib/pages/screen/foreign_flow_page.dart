@@ -533,8 +533,8 @@ class _MoneyColumnsState extends State<_MoneyColumns> {
 }
 
 // Lebar kolom tabel: Tanggal tetap di kiri; F. Buy, F. Sell, Net Foreign bisa digeser ke kanan.
-const double _dateWidth = 80;
-const double _moneyWidth = 96;
+const double _dateWidth = 72;
+const double _moneyWidth = 88; // 72 + 3 x 88 + 2 x 8 muat di HP 411dp; yang lebih sempit digeser
 const double _gap = 8;
 
 /// Satu sel tabel. Teks yang tidak muat mengecil, bukan terpotong atau meluber.
