@@ -18,6 +18,9 @@ MeResponse _$MeResponseFromJson(Map<String, dynamic> json) => MeResponse(
   isMember: json['is_member'] as bool,
   memberUntil: json['member_until'] as String?,
   packageCode: json['package_code'] as String?,
+  phoneChangeAvailableOn: json['phone_change_available_on'] as String?,
+  phoneChangeCooldownDays:
+      (json['phone_change_cooldown_days'] as num?)?.toInt() ?? 0,
 );
 
 Map<String, dynamic> _$MeResponseToJson(MeResponse instance) =>
@@ -33,4 +36,6 @@ Map<String, dynamic> _$MeResponseToJson(MeResponse instance) =>
       'is_member': instance.isMember,
       'member_until': instance.memberUntil,
       'package_code': instance.packageCode,
+      'phone_change_available_on': instance.phoneChangeAvailableOn,
+      'phone_change_cooldown_days': instance.phoneChangeCooldownDays,
     };

@@ -57,6 +57,22 @@ class _EditProfilePageState extends State<EditProfilePage> {
   bool _done = false; // tersimpan: keluar tanpa tanya "Buang perubahan?"
   String? _error;
   int _shake = 0;
+  // Cooldown ganti nomor HP (dari profil server): tanggal ISO kunci berakhir, lama kunci (hari).
+  String? _phoneLockedUntil;
+  int _cooldownDays = 0;
+
+  bool get _phoneLocked => _phoneLockedUntil != null;
+
+  String? get _phoneHelper {
+    if (_phoneLocked) {
+      final tanggal = formatTanggalIso(_phoneLockedUntil) ?? _phoneLockedUntil;
+      return 'Bisa diganti lagi mulai $tanggal. Kalau nomor kamu hilang, hubungi admin.';
+    }
+    if (_cooldownDays > 0) {
+      return 'Nomor HP hanya bisa diganti sekali tiap $_cooldownDays hari.';
+    }
+    return null;
+  }
 
   @override
   void didChangeDependencies() {
@@ -87,6 +103,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
         domicile: me?.domicile?.trim() ?? '',
         phone: me?.phone?.trim() ?? '',
       );
+      _phoneLockedUntil = me?.phoneChangeAvailableOn;
+      _cooldownDays = me?.phoneChangeCooldownDays ?? 0;
     }
     _nameCtrl.text = _initial.name;
     _userCtrl.text = _initial.username.isEmpty ? '' : _initial.username;
@@ -177,6 +195,10 @@ class _EditProfilePageState extends State<EditProfilePage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final req = _changes();
     if (req == null) return;
+    // Nomor baru langsung terkunci; minta konfirmasi supaya salah ketik tidak ikut terkunci.
+    if (req.phone != null && _cooldownDays > 0) {
+      if (await _confirmPhoneChange() != true || !mounted) return;
+    }
 
     setState(() {
       _saving = true;
@@ -196,6 +218,26 @@ class _EditProfilePageState extends State<EditProfilePage> {
       });
     }
   }
+
+  Future<bool?> _confirmPhoneChange() => showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Ganti nomor HP?'),
+      content: Text(
+        'Setelah disimpan, nomor HP tidak bisa diganti lagi selama $_cooldownDays hari.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Periksa lagi'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Simpan'),
+        ),
+      ],
+    ),
+  );
 
   Future<bool> _confirmDiscard() async {
     final ok = await showDialog<bool>(
@@ -310,6 +352,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 TextFormField(
                   controller: _phoneCtrl,
                   focusNode: _phoneFocus,
+                  readOnly: _phoneLocked,
                   autovalidateMode: AutovalidateMode.onUnfocus,
                   keyboardType: TextInputType.phone,
                   textInputAction: TextInputAction.next,
@@ -319,6 +362,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                     'Nomor HP',
                     '0812 3456 7890',
                     Icons.phone_outlined,
+                    helper: _phoneHelper,
                   ),
                   validator: (v) =>
                       Validators.required()(v) ?? Validators.phoneID()(v),

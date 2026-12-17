@@ -21,6 +21,14 @@ class MeResponse {
   final String? memberUntil;
   @JsonKey(name: 'package_code')
   final String? packageCode;
+
+  /// Cooldown ganti nomor HP: tanggal (ISO) nomor bisa diganti lagi; null = tidak terkunci.
+  @JsonKey(name: 'phone_change_available_on')
+  final String? phoneChangeAvailableOn;
+
+  /// Lama kunci dalam hari (0 = tanpa kunci, juga untuk backend lama).
+  @JsonKey(name: 'phone_change_cooldown_days', defaultValue: 0)
+  final int phoneChangeCooldownDays;
   MeResponse({
     required this.name,
     this.username,
@@ -33,6 +41,8 @@ class MeResponse {
     required this.isMember,
     this.memberUntil,
     this.packageCode,
+    this.phoneChangeAvailableOn,
+    this.phoneChangeCooldownDays = 0,
   });
 
   /// Salinan dengan sebagian field diganti (null = tetap).
@@ -54,6 +64,8 @@ class MeResponse {
     isMember: isMember,
     memberUntil: memberUntil,
     packageCode: packageCode,
+    phoneChangeAvailableOn: phoneChangeAvailableOn,
+    phoneChangeCooldownDays: phoneChangeCooldownDays,
   );
 
   factory MeResponse.fromJson(Map<String, dynamic> json) =>

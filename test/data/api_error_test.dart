@@ -68,6 +68,18 @@ void main() {
       );
     });
 
+    test('409 cooldown nomor HP: detail backend tampil apa adanya', () {
+      expect(
+        friendlyError(
+          _status(
+            409,
+            data: {'detail': 'Nomor HP bisa diganti lagi mulai 31 Des 2026.'},
+          ),
+        ),
+        'Nomor HP bisa diganti lagi mulai 31 Des 2026.',
+      );
+    });
+
     test('detail bawaan berbahasa Inggris diganti pesan per status', () {
       expect(
         friendlyError(_status(401, data: {'detail': 'Not authenticated'})),
