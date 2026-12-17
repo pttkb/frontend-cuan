@@ -71,7 +71,7 @@ class _CommunityPageState extends State<CommunityPage> {
                         Icon(Icons.info_outline, color: cs.primary, size: 48),
                         const SizedBox(height: 14),
                         Text(
-                          'Kamu akan dibawa ke bot Telegram Cuan untuk mencocokkan nomor HP. '
+                          'Pastikan aplikasi Telegram sudah terpasang di HP ini. Kamu akan dibawa ke bot Telegram Cuan untuk mencocokkan nomor HP. '
                           'Setelah cocok, bot mengirim link grup yang berlaku 5 menit.',
                           textAlign: TextAlign.center,
                           style: tt.bodyMedium?.copyWith(

@@ -54,7 +54,7 @@ class _FakeCommunity extends ChangeNotifier implements CommunityProvider {
 }
 
 const _confirmText =
-    'Kamu akan dibawa ke bot Telegram Cuan untuk mencocokkan nomor HP. '
+    'Pastikan aplikasi Telegram sudah terpasang di HP ini. Kamu akan dibawa ke bot Telegram Cuan untuk mencocokkan nomor HP. '
     'Setelah cocok, bot mengirim link grup yang berlaku 5 menit.';
 
 Widget _app(

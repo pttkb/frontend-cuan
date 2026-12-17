@@ -809,7 +809,7 @@ void main() {
       expect(find.byTooltip('Grafik garis'), findsOneWidget);
       expect(find.byTooltip('Grafik candle'), findsOneWidget);
 
-      await t.tap(find.widgetWithText(FilledButton, 'TradingView'));
+      await t.tap(find.widgetWithText(FilledButton, 'Extend'));
       await _frames(t, const Duration(seconds: 1));
       expect(find.byType(TradingViewChartPage), findsOneWidget);
 
@@ -824,7 +824,7 @@ void main() {
       env.push();
       await _frames(t, const Duration(seconds: 1));
       expect(t.takeException(), isNull);
-      final Rect button = t.getRect(find.widgetWithText(FilledButton, 'TradingView'));
+      final Rect button = t.getRect(find.widgetWithText(FilledButton, 'Extend'));
       expect(button.right, lessThan(360));
 
       await env.stop(t);

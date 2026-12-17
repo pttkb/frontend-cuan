@@ -1847,7 +1847,7 @@ class _CandleChartCardState extends State<_CandleChartCard> {
                               padding: const EdgeInsets.symmetric(horizontal: 14),
                             ),
                             icon: const Icon(Icons.open_in_full, size: 16),
-                            label: const Text('TradingView'),
+                            label: const Text('Extend'),
                             onPressed: () => Navigator.push(
                               context,
                               MaterialPageRoute<void>(
