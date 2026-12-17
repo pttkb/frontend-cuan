@@ -21,6 +21,8 @@ InputDecoration formDecoration(
     labelText: label,
     hintText: hint ?? label,
     helperText: helper,
+    // Bawaan Flutter memotong keterangan jadi satu baris ("…"); biarkan turun sampai 3 baris.
+    helperMaxLines: 3,
     errorMaxLines: 3,
     filled: filled,
     fillColor: filled ? Colors.white : null,

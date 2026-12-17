@@ -3,6 +3,7 @@ import 'package:cuan_app/data/response/me_response.dart';
 import 'package:cuan_app/pages/menu/edit_profile_page.dart';
 import 'package:cuan_app/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -41,7 +42,11 @@ MeResponse _me({
   phoneChangeCooldownDays: days,
 );
 
-Future<void> _open(WidgetTester tester, _FakeAuth auth) async {
+Future<void> _open(
+  WidgetTester tester,
+  _FakeAuth auth, {
+  double width = 800,
+}) async {
   final originalOnError = FlutterError.onError;
   FlutterError.onError = (details) {
     if (details.library == 'image resource service') return;
@@ -49,7 +54,7 @@ Future<void> _open(WidgetTester tester, _FakeAuth auth) async {
   };
   addTearDown(() => FlutterError.onError = originalOnError);
   // Layar tinggi supaya tombol Simpan ikut dibangun tanpa perlu menggulir.
-  tester.view.physicalSize = const Size(800, 2400);
+  tester.view.physicalSize = Size(width, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -164,6 +169,15 @@ void main() {
       await _save(tester);
       expect(auth.saved.length, 1);
       expect(auth.saved.single.phone, isNull);
+    });
+
+    testWidgets('keterangan kunci tidak terpotong di layar HP', (tester) async {
+      // Font tes (Ahem) lebih lebar dari font asli, jadi 600 di tes ≈ layar HP sungguhan.
+      await _open(tester, _FakeAuth(_me(lockedUntil: '2026-12-31')), width: 600);
+      final p = tester.renderObject<RenderParagraph>(
+        find.textContaining('Kalau nomor kamu hilang, hubungi admin.'),
+      );
+      expect(p.didExceedMaxLines, isFalse);
     });
 
     testWidgets('409 dari server tampil di halaman', (tester) async {
