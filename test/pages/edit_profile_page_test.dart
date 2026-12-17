@@ -27,10 +27,14 @@ class _FakeAuth extends ChangeNotifier implements AuthProvider {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-MeResponse _me({String? lockedUntil, int days = 14}) => MeResponse(
+MeResponse _me({
+  String? lockedUntil,
+  int days = 14,
+  String phone = '+6281234567890',
+}) => MeResponse(
   name: 'Tes',
   email: 'tes@example.test',
-  phone: '+6281234567890',
+  phone: phone,
   role: 'user',
   isMember: true,
   phoneChangeAvailableOn: lockedUntil,
@@ -146,6 +150,20 @@ void main() {
       await _save(tester);
       expect(find.text('Ganti nomor HP?'), findsNothing);
       expect(auth.saved.length, 1);
+    });
+
+    testWidgets('terkunci dengan nomor tidak valid: field lain tetap bisa disimpan', (
+      tester,
+    ) async {
+      // Nomor salah format dari admin tidak boleh membuat seluruh profil macet 14 hari.
+      final auth = _FakeAuth(
+        _me(lockedUntil: '2026-12-31', phone: '+6208123456789'),
+      );
+      await _open(tester, auth);
+      await tester.enterText(find.byType(TextField).first, 'Tes Baru');
+      await _save(tester);
+      expect(auth.saved.length, 1);
+      expect(auth.saved.single.phone, isNull);
     });
 
     testWidgets('409 dari server tampil di halaman', (tester) async {

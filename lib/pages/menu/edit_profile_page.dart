@@ -364,8 +364,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                     Icons.phone_outlined,
                     helper: _phoneHelper,
                   ),
-                  validator: (v) =>
-                      Validators.required()(v) ?? Validators.phoneID()(v),
+                  // Terkunci: nomor tidak bisa diubah user, jadi jangan menghalangi simpan field lain
+                  // (mis. nomor dari admin yang formatnya tidak dikenali app).
+                  validator: (v) => _phoneLocked
+                      ? null
+                      : Validators.required()(v) ?? Validators.phoneID()(v),
                 ),
               ),
               const SizedBox(height: 16),
