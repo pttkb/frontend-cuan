@@ -241,7 +241,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
       ),
       content: _lockDays > 0
           ? Text(
-              '(Kamu tidak akan bisa mengganti profil sampai $_lockDays hari ke depan)',
+              'Kamu tidak akan bisa mengganti profil sampai $_lockDays hari ke depan',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.4,

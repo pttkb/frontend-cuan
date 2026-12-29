@@ -266,7 +266,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: Column(
                 children: [
                   Text(
-                    'Cuan – Version 3.1.1',
+                    'Cuan – Version 3.1.2',
                     style: tt.bodySmall?.copyWith(
                       color: cs.onBackground.withOpacity(.6),
                     ),

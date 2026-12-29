@@ -118,7 +118,7 @@ void main() {
       final ask = tester.renderObject<RenderParagraph>(find.text(_question));
       final note = tester.renderObject<RenderParagraph>(
         find.text(
-          '(Kamu tidak akan bisa mengganti profil sampai 10 hari ke depan)',
+          'Kamu tidak akan bisa mengganti profil sampai 10 hari ke depan',
         ),
       );
       expect(note.text.style!.fontSize, lessThan(ask.text.style!.fontSize!));
