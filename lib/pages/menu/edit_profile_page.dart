@@ -235,11 +235,20 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Future<bool?> _confirmSave() => showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Simpan perubahan profil?'),
-      content: Text(
-        'Pastikan semua data sudah benar.'
-        '${_lockDays > 0 ? ' Setelah disimpan, profil tidak bisa diubah lagi selama $_lockDays hari.' : ''}',
+      title: const Text(
+        'Apakah kamu yakin akan mengubah profil kamu?',
+        style: TextStyle(fontSize: 20, height: 1.35),
       ),
+      content: _lockDays > 0
+          ? Text(
+              '(Kamu tidak akan bisa mengganti profil sampai $_lockDays hari ke depan)',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: Theme.of(ctx).colorScheme.onSurface.withValues(alpha: .65),
+              ),
+            )
+          : null,
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),

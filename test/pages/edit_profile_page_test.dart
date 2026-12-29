@@ -96,6 +96,7 @@ Future<void> _answer(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+const _question = 'Apakah kamu yakin akan mengubah profil kamu?';
 const _notice =
     'Profil hanya bisa diubah sekali tiap 10 hari. '
     'Periksa semua data dulu sebelum menyimpan.';
@@ -112,14 +113,16 @@ void main() {
       await _open(tester, auth);
       await tester.enterText(find.byType(TextField).first, 'Tes Baru');
       await _save(tester);
-      expect(find.text('Simpan perubahan profil?'), findsOneWidget);
-      expect(
+      expect(find.text(_question), findsOneWidget);
+      // Keterangan lama kunci lebih kecil dan lebih pudar dari pertanyaannya.
+      final ask = tester.renderObject<RenderParagraph>(find.text(_question));
+      final note = tester.renderObject<RenderParagraph>(
         find.text(
-          'Pastikan semua data sudah benar. Setelah disimpan, profil tidak '
-          'bisa diubah lagi selama 10 hari.',
+          '(Kamu tidak akan bisa mengganti profil sampai 10 hari ke depan)',
         ),
-        findsOneWidget,
       );
+      expect(note.text.style!.fontSize, lessThan(ask.text.style!.fontSize!));
+      expect(note.text.style!.color!.a, lessThan(ask.text.style!.color!.a));
       await _answer(tester, 'Periksa lagi');
       expect(auth.saved, isEmpty);
       expect(find.byType(EditProfilePage), findsOneWidget);
@@ -139,7 +142,8 @@ void main() {
       expect(find.textContaining('hanya bisa diubah'), findsNothing);
       await tester.enterText(find.byType(TextField).first, 'Tes Baru');
       await _save(tester);
-      expect(find.text('Pastikan semua data sudah benar.'), findsOneWidget);
+      expect(find.text(_question), findsOneWidget);
+      expect(find.textContaining('tidak akan bisa'), findsNothing);
       await _answer(tester, 'Simpan');
       expect(auth.saved.length, 1);
     });
