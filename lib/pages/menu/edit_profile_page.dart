@@ -16,6 +16,9 @@ import 'package:provider/provider.dart';
 /// gagal tetap di sini dengan pesan dari backend, isian tidak hilang. Hanya
 /// isian yang berubah yang dikirim. Selesai -> `Navigator.pop(context, true)`.
 ///
+/// Setiap simpan lewat konfirmasi, karena setelahnya seluruh profil terkunci
+/// beberapa hari (lama kunci dari server). Selama terkunci isian hanya bisa dibaca.
+///
 /// Data awal dari argumen route (Map: name, username, birthPlace, birthDate,
 /// domicile, phone) atau, tanpa argumen, dari profil di [AuthProvider].
 class EditProfilePage extends StatefulWidget {
@@ -57,21 +60,32 @@ class _EditProfilePageState extends State<EditProfilePage> {
   bool _done = false; // tersimpan: keluar tanpa tanya "Buang perubahan?"
   String? _error;
   int _shake = 0;
-  // Cooldown ganti nomor HP (dari profil server): tanggal ISO kunci berakhir, lama kunci (hari).
-  String? _phoneLockedUntil;
-  int _cooldownDays = 0;
+  // Kunci dari profil server: tanggal ISO kunci berakhir (null = tidak terkunci) dan lama kunci (hari).
+  String? _lockedUntil;
+  String? _phoneLockedUntil; // hanya nomor HP (dari daftar akun atau diganti admin)
+  int _lockDays = 0;
 
-  bool get _phoneLocked => _phoneLockedUntil != null;
+  bool get _locked => _lockedUntil != null;
+  bool get _phoneLocked => _locked || _phoneLockedUntil != null;
 
-  String? get _phoneHelper {
-    if (_phoneLocked) {
-      final tanggal = formatTanggalIso(_phoneLockedUntil) ?? _phoneLockedUntil;
-      return 'Bisa diganti lagi mulai $tanggal. Kalau nomor kamu hilang, hubungi admin.';
+  /// Kotak di atas isian: tanggal kunci berakhir, atau aturannya sebelum user mulai mengubah.
+  String? get _lockNotice {
+    if (_locked) {
+      final tanggal = formatTanggalIso(_lockedUntil) ?? _lockedUntil;
+      return 'Profil bisa diubah lagi mulai $tanggal. '
+          'Kalau ada yang perlu segera diperbaiki, hubungi admin.';
     }
-    if (_cooldownDays > 0) {
-      return 'Nomor HP hanya bisa diganti sekali tiap $_cooldownDays hari.';
+    if (_lockDays > 0) {
+      return 'Profil hanya bisa diubah sekali tiap $_lockDays hari. '
+          'Periksa semua data dulu sebelum menyimpan.';
     }
     return null;
+  }
+
+  String? get _phoneHelper {
+    if (_locked || _phoneLockedUntil == null) return null;
+    final tanggal = formatTanggalIso(_phoneLockedUntil) ?? _phoneLockedUntil;
+    return 'Bisa diganti lagi mulai $tanggal. Kalau nomor kamu hilang, hubungi admin.';
   }
 
   @override
@@ -103,8 +117,9 @@ class _EditProfilePageState extends State<EditProfilePage> {
         domicile: me?.domicile?.trim() ?? '',
         phone: me?.phone?.trim() ?? '',
       );
+      _lockedUntil = me?.profileChangeAvailableOn;
+      _lockDays = me?.profileChangeCooldownDays ?? 0;
       _phoneLockedUntil = me?.phoneChangeAvailableOn;
-      _cooldownDays = me?.phoneChangeCooldownDays ?? 0;
     }
     _nameCtrl.text = _initial.name;
     _userCtrl.text = _initial.username.isEmpty ? '' : _initial.username;
@@ -195,10 +210,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final req = _changes();
     if (req == null) return;
-    // Nomor baru langsung terkunci; minta konfirmasi supaya salah ketik tidak ikut terkunci.
-    if (req.phone != null && _cooldownDays > 0) {
-      if (await _confirmPhoneChange() != true || !mounted) return;
-    }
+    // Setelah tersimpan seluruh profil terkunci; konfirmasi supaya salah ketik tidak ikut terkunci.
+    if (await _confirmSave() != true || !mounted) return;
 
     setState(() {
       _saving = true;
@@ -219,12 +232,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
     }
   }
 
-  Future<bool?> _confirmPhoneChange() => showDialog<bool>(
+  Future<bool?> _confirmSave() => showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Ganti nomor HP?'),
+      title: const Text('Simpan perubahan profil?'),
       content: Text(
-        'Setelah disimpan, nomor HP tidak bisa diganti lagi selama $_cooldownDays hari.',
+        'Pastikan semua data sudah benar.'
+        '${_lockDays > 0 ? ' Setelah disimpan, profil tidak bisa diubah lagi selama $_lockDays hari.' : ''}',
       ),
       actions: [
         TextButton(
@@ -308,9 +322,19 @@ class _EditProfilePageState extends State<EditProfilePage> {
               24 + MediaQuery.paddingOf(context).bottom,
             ),
             children: [
+              if (_lockNotice case final notice?) ...[
+                enter(
+                  NoticeBanner(
+                    text: notice,
+                    icon: _locked ? Icons.lock_outline : Icons.info_outline,
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ],
               enter(
                 TextFormField(
                   controller: _nameCtrl,
+                  readOnly: _locked,
                   autovalidateMode: AutovalidateMode.onUnfocus,
                   textInputAction: TextInputAction.next,
                   textCapitalization: TextCapitalization.words,
@@ -376,7 +400,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 TextFormField(
                   controller: _dateCtrl,
                   readOnly: true,
-                  onTap: _pickBirthDate,
+                  onTap: _locked ? null : _pickBirthDate,
                   decoration: deco(
                     'Tanggal Lahir',
                     'Pilih tanggal',
@@ -389,6 +413,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 TextFormField(
                   controller: _placeCtrl,
                   focusNode: _placeFocus,
+                  readOnly: _locked,
                   textInputAction: TextInputAction.next,
                   textCapitalization: TextCapitalization.words,
                   onFieldSubmitted: (_) => _domFocus.requestFocus(),
@@ -404,6 +429,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                 TextFormField(
                   controller: _domCtrl,
                   focusNode: _domFocus,
+                  readOnly: _locked,
                   textInputAction: TextInputAction.done,
                   textCapitalization: TextCapitalization.words,
                   autofillHints: const [AutofillHints.addressCity],
@@ -430,7 +456,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
               ),
               enter(
                 AppButton(
-                  label: dirty ? 'Simpan' : 'Belum ada perubahan',
+                  label: _locked
+                      ? 'Profil terkunci'
+                      : dirty
+                      ? 'Simpan'
+                      : 'Belum ada perubahan',
                   loadingLabel: 'Menyimpan…',
                   loading: _saving,
                   onPressed: dirty ? _save : null,

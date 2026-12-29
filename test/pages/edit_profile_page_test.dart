@@ -30,7 +30,8 @@ class _FakeAuth extends ChangeNotifier implements AuthProvider {
 
 MeResponse _me({
   String? lockedUntil,
-  int days = 14,
+  String? phoneLockedUntil,
+  int days = 10,
   String phone = '+6281234567890',
 }) => MeResponse(
   name: 'Tes',
@@ -38,8 +39,9 @@ MeResponse _me({
   phone: phone,
   role: 'user',
   isMember: true,
-  phoneChangeAvailableOn: lockedUntil,
-  phoneChangeCooldownDays: days,
+  profileChangeAvailableOn: lockedUntil,
+  profileChangeCooldownDays: days,
+  phoneChangeAvailableOn: phoneLockedUntil ?? lockedUntil,
 );
 
 Future<void> _open(
@@ -86,119 +88,158 @@ Future<void> _save(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Tombol di dalam kotak konfirmasi.
+Future<void> _answer(WidgetTester tester, String label) async {
+  await tester.tap(
+    find.descendant(of: find.byType(AlertDialog), matching: find.text(label)),
+  );
+  await tester.pumpAndSettle();
+}
+
+const _notice =
+    'Profil hanya bisa diubah sekali tiap 10 hari. '
+    'Periksa semua data dulu sebelum menyimpan.';
+const _locked =
+    'Profil bisa diubah lagi mulai 8 Januari 2027. '
+    'Kalau ada yang perlu segera diperbaiki, hubungi admin.';
+
 void main() {
-  group('cooldown nomor HP', () {
-    testWidgets('keterangan lama cooldown tampil', (tester) async {
-      await _open(tester, _FakeAuth(_me()));
-      expect(
-        find.text('Nomor HP hanya bisa diganti sekali tiap 14 hari.'),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('cooldown 0: tanpa keterangan', (tester) async {
-      await _open(tester, _FakeAuth(_me(days: 0)));
-      expect(find.textContaining('hanya bisa diganti'), findsNothing);
-    });
-
-    testWidgets('terkunci: kolom tidak bisa diketik dan ada tanggalnya', (
+  group('konfirmasi sebelum simpan', () {
+    testWidgets('Periksa lagi tidak menyimpan, Simpan baru menyimpan', (
       tester,
     ) async {
-      await _open(tester, _FakeAuth(_me(lockedUntil: '2026-12-31')));
+      final auth = _FakeAuth(_me());
+      await _open(tester, auth);
+      await tester.enterText(find.byType(TextField).first, 'Tes Baru');
+      await _save(tester);
+      expect(find.text('Simpan perubahan profil?'), findsOneWidget);
       expect(
         find.text(
-          'Bisa diganti lagi mulai 31 Desember 2026. '
+          'Pastikan semua data sudah benar. Setelah disimpan, profil tidak '
+          'bisa diubah lagi selama 10 hari.',
+        ),
+        findsOneWidget,
+      );
+      await _answer(tester, 'Periksa lagi');
+      expect(auth.saved, isEmpty);
+      expect(find.byType(EditProfilePage), findsOneWidget);
+      expect(find.text('Tes Baru'), findsOneWidget);
+
+      await _save(tester);
+      await _answer(tester, 'Simpan');
+      expect(auth.saved.single.name, 'Tes Baru');
+      expect(find.byType(EditProfilePage), findsNothing);
+    });
+
+    testWidgets('kunci dimatikan (0 hari): tetap konfirmasi, tanpa kata hari', (
+      tester,
+    ) async {
+      final auth = _FakeAuth(_me(days: 0));
+      await _open(tester, auth);
+      expect(find.textContaining('hanya bisa diubah'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'Tes Baru');
+      await _save(tester);
+      expect(find.text('Pastikan semua data sudah benar.'), findsOneWidget);
+      await _answer(tester, 'Simpan');
+      expect(auth.saved.length, 1);
+    });
+
+    testWidgets('isian salah: ditolak dulu, tanpa konfirmasi', (tester) async {
+      final auth = _FakeAuth(_me());
+      await _open(tester, auth);
+      await tester.enterText(_phoneField, '12345');
+      await _save(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(auth.saved, isEmpty);
+    });
+  });
+
+  group('kunci profil', () {
+    testWidgets('belum terkunci: aturan 10 hari tampil sebelum mengisi', (
+      tester,
+    ) async {
+      await _open(tester, _FakeAuth(_me()));
+      expect(find.text(_notice), findsOneWidget);
+    });
+
+    testWidgets('terkunci: semua isian dan tombol mati, ada tanggalnya', (
+      tester,
+    ) async {
+      await _open(tester, _FakeAuth(_me(lockedUntil: '2027-01-08')));
+      expect(find.text(_locked), findsOneWidget);
+      expect(find.text(_notice), findsNothing);
+      expect(find.textContaining('Kalau nomor kamu hilang'), findsNothing);
+      final fields = tester.widgetList<TextField>(find.byType(TextField));
+      expect(fields.length, 6);
+      expect(fields.every((f) => f.readOnly), isTrue);
+      await tester.tap(find.widgetWithText(TextFormField, 'Tanggal Lahir'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.text('Profil terkunci'), findsOneWidget);
+      expect(find.text('Simpan'), findsNothing);
+    });
+
+    testWidgets('tulisan kunci tidak terpotong di layar HP', (tester) async {
+      // Font tes (Ahem) lebih lebar dari font asli, jadi 600 di tes ≈ layar HP sungguhan.
+      await _open(
+        tester,
+        _FakeAuth(_me(lockedUntil: '2027-01-08')),
+        width: 600,
+      );
+      final p = tester.renderObject<RenderParagraph>(find.text(_locked));
+      expect(p.didExceedMaxLines, isFalse);
+    });
+
+    testWidgets('409 dari server tampil di halaman, isian tidak hilang', (
+      tester,
+    ) async {
+      const pesan =
+          'Profil hanya bisa diubah sekali tiap 10 hari. '
+          'Kamu bisa mengubahnya lagi mulai 8 Jan 2027.';
+      await _open(tester, _FakeAuth(_me(), result: pesan));
+      await tester.enterText(_phoneField, '081234567891');
+      await _save(tester);
+      await _answer(tester, 'Simpan');
+      expect(find.text(pesan), findsOneWidget);
+      expect(find.text('081234567891'), findsOneWidget);
+    });
+  });
+
+  // Nomor yang tercatat saat daftar akun atau diganti admin: hanya nomornya yang terkunci.
+  group('hanya nomor HP terkunci', () {
+    testWidgets('kolom nomor mati, isian lain tetap bisa', (tester) async {
+      final auth = _FakeAuth(_me(phoneLockedUntil: '2027-01-08'));
+      await _open(tester, auth);
+      expect(
+        find.text(
+          'Bisa diganti lagi mulai 8 Januari 2027. '
           'Kalau nomor kamu hilang, hubungi admin.',
         ),
         findsOneWidget,
       );
-      final field = tester.widget<TextField>(
+      final phone = tester.widget<TextField>(
         find.descendant(of: _phoneField, matching: find.byType(TextField)),
       );
-      expect(field.readOnly, isTrue);
-    });
-
-    testWidgets('ganti nomor: konfirmasi dulu, Periksa lagi tidak menyimpan', (
-      tester,
-    ) async {
-      final auth = _FakeAuth(_me());
-      await _open(tester, auth);
-      await tester.enterText(_phoneField, '081234567891');
-      await _save(tester);
-      expect(find.text('Ganti nomor HP?'), findsOneWidget);
-      expect(
-        find.text(
-          'Setelah disimpan, nomor HP tidak bisa diganti lagi selama 14 hari.',
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Periksa lagi'));
-      await tester.pumpAndSettle();
-      expect(auth.saved, isEmpty);
-
-      await _save(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Simpan'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(auth.saved.length, 1);
-      expect(auth.saved.single.phone, '+6281234567891');
-    });
-
-    testWidgets('nomor tidak diganti: tanpa konfirmasi', (tester) async {
-      final auth = _FakeAuth(_me());
-      await _open(tester, auth);
+      expect(phone.readOnly, isTrue);
       await tester.enterText(find.byType(TextField).first, 'Tes Baru');
       await _save(tester);
-      expect(find.text('Ganti nomor HP?'), findsNothing);
-      expect(auth.saved.length, 1);
-    });
-
-    testWidgets('terkunci dengan nomor tidak valid: field lain tetap bisa disimpan', (
-      tester,
-    ) async {
-      // Nomor salah format dari admin tidak boleh membuat seluruh profil macet 14 hari.
-      final auth = _FakeAuth(
-        _me(lockedUntil: '2026-12-31', phone: '+6208123456789'),
-      );
-      await _open(tester, auth);
-      await tester.enterText(find.byType(TextField).first, 'Tes Baru');
-      await _save(tester);
-      expect(auth.saved.length, 1);
+      await _answer(tester, 'Simpan');
+      expect(auth.saved.single.name, 'Tes Baru');
       expect(auth.saved.single.phone, isNull);
     });
 
-    testWidgets('keterangan kunci tidak terpotong di layar HP', (tester) async {
-      // Font tes (Ahem) lebih lebar dari font asli, jadi 600 di tes ≈ layar HP sungguhan.
-      await _open(tester, _FakeAuth(_me(lockedUntil: '2026-12-31')), width: 600);
-      final p = tester.renderObject<RenderParagraph>(
-        find.textContaining('Kalau nomor kamu hilang, hubungi admin.'),
-      );
-      expect(p.didExceedMaxLines, isFalse);
-    });
-
-    testWidgets('409 dari server tampil di halaman', (tester) async {
+    testWidgets('nomor salah format dari admin tidak menghalangi isian lain', (
+      tester,
+    ) async {
       final auth = _FakeAuth(
-        _me(),
-        result: 'Nomor HP bisa diganti lagi mulai 31 Des 2026.',
+        _me(phoneLockedUntil: '2027-01-08', phone: '+6208123456789'),
       );
       await _open(tester, auth);
-      await tester.enterText(_phoneField, '081234567891');
+      await tester.enterText(find.byType(TextField).first, 'Tes Baru');
       await _save(tester);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Simpan'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Nomor HP bisa diganti lagi mulai 31 Des 2026.'),
-        findsOneWidget,
-      );
+      await _answer(tester, 'Simpan');
+      expect(auth.saved.length, 1);
+      expect(auth.saved.single.phone, isNull);
     });
   });
 

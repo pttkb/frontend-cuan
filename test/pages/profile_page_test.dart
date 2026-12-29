@@ -137,6 +137,18 @@ Future<void> _openEdit(WidgetTester t) async {
   expect(find.byType(EditProfilePage), findsOneWidget);
 }
 
+/// Tekan Simpan lalu setujui konfirmasinya.
+Future<void> _saveAndConfirm(WidgetTester t) async {
+  await t.tap(find.text('Simpan'));
+  await _frames(t, 400);
+  await t.tap(
+    find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Simpan'),
+    ),
+  );
+}
+
 Finder _field(String label) =>
     find.ancestor(of: find.text(label), matching: find.byType(TextFormField));
 
@@ -277,7 +289,7 @@ void main() {
       await t.enterText(_field('Domisili'), 'Jakarta');
       await t.enterText(_field('Tempat Lahir'), '');
       await _frames(t, 100);
-      await t.tap(find.text('Simpan'));
+      await _saveAndConfirm(t);
       await _frames(t, 900);
 
       expect(env.server.puts.single, {
@@ -297,7 +309,7 @@ void main() {
       env.server.failGet = true; // PUT berhasil, GET /users/me gagal
       await t.enterText(_field('Domisili'), 'Jakarta');
       await _frames(t, 100);
-      await t.tap(find.text('Simpan'));
+      await _saveAndConfirm(t);
       await _frames(t, 900);
       expect(find.byType(ProfilePage), findsOneWidget);
       expect(find.text('Jakarta'), findsOneWidget);
@@ -314,7 +326,7 @@ void main() {
       await _openEdit(t);
       await t.enterText(_field('Domisili'), 'Bandung');
       await _frames(t, 100);
-      await t.tap(find.text('Simpan'));
+      await _saveAndConfirm(t);
       await _frames(t, 700);
 
       expect(find.byType(EditProfilePage), findsOneWidget);

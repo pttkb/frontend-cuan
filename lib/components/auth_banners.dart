@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 
 /// Kotak info kecil berwarna brand, mis. "Akun berhasil dibuat".
 class NoticeBanner extends StatelessWidget {
-  const NoticeBanner({super.key, required this.text});
+  const NoticeBanner({
+    super.key,
+    required this.text,
+    this.icon = Icons.check_circle_outline,
+  });
   final String text;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +25,7 @@ class NoticeBanner extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.check_circle_outline, color: cs.primary, size: 20),
+            Icon(icon, color: cs.primary, size: 20),
             const SizedBox(width: 10),
             Expanded(
               child: Text(

@@ -22,13 +22,17 @@ class MeResponse {
   @JsonKey(name: 'package_code')
   final String? packageCode;
 
-  /// Cooldown ganti nomor HP: tanggal (ISO) nomor bisa diganti lagi; null = tidak terkunci.
-  @JsonKey(name: 'phone_change_available_on')
-  final String? phoneChangeAvailableOn;
+  /// Kunci ubah profil: tanggal (ISO) profil bisa diubah lagi; null = tidak terkunci.
+  @JsonKey(name: 'profile_change_available_on')
+  final String? profileChangeAvailableOn;
 
   /// Lama kunci dalam hari (0 = tanpa kunci, juga untuk backend lama).
-  @JsonKey(name: 'phone_change_cooldown_days', defaultValue: 0)
-  final int phoneChangeCooldownDays;
+  @JsonKey(name: 'profile_change_cooldown_days', defaultValue: 0)
+  final int profileChangeCooldownDays;
+
+  /// Kunci nomor HP saja (nomor dari daftar akun atau diganti admin); ikut terisi selama profil terkunci.
+  @JsonKey(name: 'phone_change_available_on')
+  final String? phoneChangeAvailableOn;
   MeResponse({
     required this.name,
     this.username,
@@ -41,8 +45,9 @@ class MeResponse {
     required this.isMember,
     this.memberUntil,
     this.packageCode,
+    this.profileChangeAvailableOn,
+    this.profileChangeCooldownDays = 0,
     this.phoneChangeAvailableOn,
-    this.phoneChangeCooldownDays = 0,
   });
 
   /// Salinan dengan sebagian field diganti (null = tetap).
@@ -64,8 +69,9 @@ class MeResponse {
     isMember: isMember,
     memberUntil: memberUntil,
     packageCode: packageCode,
+    profileChangeAvailableOn: profileChangeAvailableOn,
+    profileChangeCooldownDays: profileChangeCooldownDays,
     phoneChangeAvailableOn: phoneChangeAvailableOn,
-    phoneChangeCooldownDays: phoneChangeCooldownDays,
   );
 
   factory MeResponse.fromJson(Map<String, dynamic> json) =>
