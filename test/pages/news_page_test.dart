@@ -2,6 +2,7 @@ import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:cuan_app/components/skeleton.dart';
+import 'package:cuan_app/components/sliding_segments.dart';
 import 'package:cuan_app/data/model/news_models.dart';
 import 'package:cuan_app/data/services/news_service.dart';
 import 'package:cuan_app/pages/screen/news_page.dart';
@@ -143,9 +144,14 @@ void main() {
     });
   });
 
-  testWidgets('filter: hanya jenis yang dipilih, mulai dari atas', (t) async {
+  testWidgets('dibuka di filter Berita; ganti filter: hanya jenis itu, mulai dari atas', (t) async {
     final svc = FakeNewsService();
     await _open(t, svc);
+    final filter = t.widget<SlidingSegments>(find.byType(SlidingSegments));
+    expect(
+      [filter.labels[filter.index], svc.calls.single.kind],
+      ['Berita', 'news'],
+    );
     svc.reply(0, newsPage(_twenty(0)));
     await _frames(t);
     await t.drag(_list, const Offset(0, -700));
@@ -203,13 +209,13 @@ void main() {
 
     testWidgets('dihapus: kembali ke semua berita, filternya tetap', (t) async {
       final svc = await start(t);
-      await t.tap(find.text('Berita'));
+      await t.tap(find.text('Semua'));
       await t.enterText(find.byType(TextField), 'BUMI');
       await _frames(t, 1000);
-      expect([svc.calls.last.kind, svc.calls.last.ticker], ['news', 'BUMI']);
+      expect([svc.calls.last.kind, svc.calls.last.ticker], ['all', 'BUMI']);
       await t.tap(find.byTooltip('Hapus pencarian'));
       await _frames(t, 1000);
-      expect([svc.calls.last.kind, svc.calls.last.ticker], ['news', '']);
+      expect([svc.calls.last.kind, svc.calls.last.ticker], ['all', '']);
       expect(find.text('BUMI'), findsNothing);
       expect(find.byTooltip('Hapus pencarian'), findsNothing);
     });
@@ -220,10 +226,10 @@ void main() {
       await t.enterText(find.byType(TextField), 'ZZZZ');
       await _frames(t, 1000);
       expect(find.text('Belum ada berita ZZZZ'), findsOneWidget);
-      expect(find.textContaining('filter Semua'), findsNothing);
-      await t.tap(find.text('Berita'));
-      await _frames(t);
       expect(find.textContaining('filter Semua'), findsOneWidget);
+      await t.tap(find.text('Semua'));
+      await _frames(t);
+      expect(find.textContaining('filter Semua'), findsNothing);
       await t.pumpWidget(const SizedBox());
     });
   });

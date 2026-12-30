@@ -32,13 +32,16 @@ class _NewsPageState extends State<NewsPage> {
   final _scroll = ScrollController();
   final _search = TextEditingController();
   Timer? _typing;
-  int _kind = 0;
+
+  /// Berita dulu: judul pengumuman IDX hanya nama formulirnya, kurang cocok sebagai isi pertama.
+  int _kind = _kinds.indexOf('news');
   bool _tabActive = true;
 
   @override
   void initState() {
     super.initState();
-    _feed = NewsFeed(context.read<NewsService>())..load(const NewsQuery());
+    _feed = NewsFeed(context.read<NewsService>())
+      ..load(NewsQuery(kind: _kinds[_kind]));
     _lifecycle = AppLifecycleListener(
       onResume: () {
         if (_tabActive) _feed.refreshIfStale();
