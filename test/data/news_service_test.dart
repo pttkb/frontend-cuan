@@ -51,16 +51,10 @@ void main() {
     final r = await _service(_Reply(_page)).list();
     final [idx, invezgo] = r.items;
     expect(
-      [idx.id, idx.isDisclosure, idx.source, idx.title],
-      ['n1', true, 'Keterbukaan IDX', 'Pengumuman RUPS'],
+      [idx.id, idx.isDisclosure, idx.title, idx.url],
+      ['n1', true, 'Pengumuman RUPS', 'https://www.idx.id/f/1.pdf'],
     );
-    expect(idx.publishedAt, DateTime.utc(2026, 12, 30, 3, 30));
-    expect(idx.tickers, ['BUMI']);
-    expect(idx.url, 'https://www.idx.id/f/1.pdf');
-    expect(
-      [invezgo.isDisclosure, invezgo.tickers, invezgo.url],
-      [false, isEmpty, null],
-    );
+    expect([invezgo.isDisclosure, invezgo.url], [false, null]);
     expect(r.nextCursor, '2026-12-30T03:00:00|n2');
     expect(r.updatedAt, DateTime.utc(2026, 12, 30, 4));
     expect(r.refreshing, isTrue);

@@ -16,17 +16,11 @@ NewsItem news(
   String id, {
   String? title,
   bool disclosure = false,
-  String? source,
-  DateTime? at,
-  List<String> tickers = const [],
   String? url,
 }) => NewsItem(
   id: id,
   isDisclosure: disclosure,
-  source: source ?? (disclosure ? 'Keterbukaan IDX' : 'IDX Channel'),
   title: title ?? 'Berita $id',
-  publishedAt: at ?? DateTime.utc(2026, 12, 1, 3, 30),
-  tickers: tickers,
   url: url,
 );
 

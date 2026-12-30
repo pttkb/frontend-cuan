@@ -1,24 +1,10 @@
-import 'dart:async';
-
 import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:cuan_app/components/skeleton.dart';
-import 'package:cuan_app/data/model/candle_item.dart';
-import 'package:cuan_app/data/model/dividend_item.dart';
-import 'package:cuan_app/data/model/key_stats_latest.dart';
 import 'package:cuan_app/data/model/news_models.dart';
-import 'package:cuan_app/data/model/ratio_item.dart';
-import 'package:cuan_app/data/model/stock_detail.dart';
-import 'package:cuan_app/data/model/stock_list_item.dart';
-import 'package:cuan_app/data/services/auth_service.dart';
-import 'package:cuan_app/data/services/live_socket.dart';
 import 'package:cuan_app/data/services/news_service.dart';
-import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/news_page.dart';
-import 'package:cuan_app/pages/screen/stock_detail_page.dart';
-import 'package:cuan_app/providers/stock_detail_provider.dart';
-import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,55 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import '../support/fake_news_service.dart';
-import '../support/fake_web_socket.dart';
-
-/// Backend saham yang tidak pernah menjawab: yang diuji hanya halamannya terbuka.
-class _SilentStocks implements StocksService {
-  @override
-  Future<StockDetail> getDetail(String ticker) => Completer<StockDetail>().future;
-
-  @override
-  Future<CandlePayload> getCandlePayload(
-    String ticker, {
-    String interval = '1d',
-    int limit = 300,
-  }) => Completer<CandlePayload>().future;
-
-  @override
-  Future<KeyStatsLatest> getKeyStatsLatest(
-    String ticker, {
-    String basis = 'TTM',
-  }) => Completer<KeyStatsLatest>().future;
-
-  @override
-  Future<List<DividendItem>> getDividends(
-    String ticker, {
-    int years = 6,
-  }) => Completer<List<DividendItem>>().future;
-
-  @override
-  Future<List<RatioItem>> getRatios(
-    String ticker, {
-    String period = 'Q',
-    int limit = 24,
-  }) => Completer<List<RatioItem>>().future;
-
-  @override
-  Future<List<dynamic>> getEarningsMatrix(String ticker) =>
-      Completer<List<dynamic>>().future;
-
-  @override
-  Future<List<StockListItem>> list({String? filter, int limit = 10}) async =>
-      [];
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _NoAuth implements AuthService {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 /// Bukan pumpAndSettle: kilau skeleton dan spinner berputar terus.
 Future<void> _frames(WidgetTester t, [int ms = 500]) async {
@@ -119,11 +56,19 @@ List<NewsItem> _twenty(int from) => [
 ];
 
 final _list = find.byType(ListView);
+
+/// Semua tulisan di daftar, dari atas ke bawah.
+List<String?> _texts(WidgetTester t) => [
+  for (final text in t.widgetList<Text>(
+    find.descendant(of: _list, matching: find.byType(Text)),
+  ))
+    text.data,
+];
 double _offset(WidgetTester t) =>
     t.widget<ListView>(_list).controller!.position.pixels;
 
 void main() {
-  testWidgets('daftar hanya tulisan beritanya: tanpa jenis, jam, dan saham', (t) async {
+  testWidgets('daftar hanya tulisan beritanya: tanpa sumber, jam, dan saham', (t) async {
     final svc = FakeNewsService();
     await _open(t, svc);
     expect(find.byType(SkeletonList), findsOneWidget);
@@ -134,21 +79,15 @@ void main() {
           'a',
           title: 'Pengumuman RUPS',
           disclosure: true,
-          tickers: ['BUMI'],
           url: 'https://www.idx.id/a.pdf',
         ),
-        news('b', tickers: ['BBCA', 'BBRI']),
+        news('b'),
         news('c', disclosure: true),
       ], updatedAt: DateTime.utc(2026, 12, 1, 4)),
     );
     await _frames(t);
     expect(find.byType(SkeletonList), findsNothing);
-    final texts = find.descendant(of: _list, matching: find.byType(Text));
-    expect(
-      [for (final text in t.widgetList<Text>(texts)) text.data],
-      ['BUMI: Pengumuman RUPS', 'Berita b', 'Berita c'],
-      reason: 'judul IDX sama untuk semua emiten, jadi kodenya ikut ditulis',
-    );
+    expect(_texts(t), ['Pengumuman RUPS', 'Berita b', 'Berita c']);
     expect(find.text('Diperbarui 1 Des 2026, 11:00 WIB'), findsOneWidget);
   });
 
@@ -419,7 +358,7 @@ void main() {
   });
 
   group('diketuk: terbuka ke bawah', () {
-    testWidgets('sumber, jam, dan tombol ke aslinya; diketuk lagi: tertutup', (t) async {
+    testWidgets('hanya tombol ke aslinya, tanpa sumber, jam, dan saham; diketuk lagi: tertutup', (t) async {
       final opened = <Object?>[];
       const channel = MethodChannel('plugins.flutter.io/url_launcher');
       final messenger = t.binding.defaultBinaryMessenger;
@@ -436,18 +375,22 @@ void main() {
           (_) => newsPage([
             news('a', disclosure: true, url: pdf),
             news('b', url: web),
+            news('c'),
           ]),
         ),
         size: const Size(800, 800), // huruf tes lebar: isinya jangan sampai memenuhi layar
       );
-      await t.tap(find.text('Berita a'));
-      await t.tap(find.text('Berita b'));
+      for (final id in ['a', 'b', 'c']) {
+        await t.tap(find.text('Berita $id'));
+      }
       await _frames(t);
       expect(opened, isEmpty, reason: 'dibuka lewat tombolnya');
-      expect(find.text('Keterbukaan IDX · 1 Des 2026, 10:30 WIB'), findsOneWidget);
-      expect(find.text('IDX Channel · 1 Des 2026, 10:30 WIB'), findsOneWidget);
-      expect(find.textContaining('belum tersedia'), findsNothing);
-      for (final part in [find.textContaining(' WIB'), find.byType(AppButton)]) {
+      expect(_texts(t), [
+        ...['Berita a', 'Buka PDF'],
+        ...['Berita b', 'Baca selengkapnya'],
+        ...['Berita c', 'Isi lengkap berita ini belum tersedia.'],
+      ]);
+      for (final part in [find.byType(AppButton), find.textContaining('belum tersedia')]) {
         expect(
           t.getTopLeft(part.first).dx,
           t.getTopLeft(find.text('Berita a')).dx,
@@ -455,14 +398,14 @@ void main() {
         );
       }
       await t.tap(find.text('Buka PDF'));
-      await t.tap(find.text('Baca di IDX Channel'));
+      await t.tap(find.text('Baca selengkapnya'));
       await _frames(t);
       expect(opened, [pdf, web]);
 
       await t.tap(find.text('Berita a'));
       await _frames(t);
       expect(find.text('Buka PDF'), findsNothing);
-      expect(find.text('Baca di IDX Channel'), findsOneWidget);
+      expect(find.text('Baca selengkapnya'), findsOneWidget);
     });
 
     testWidgets('digulir jauh atau ada berita baru: yang terbuka tetap berita yang sama', (t) async {
@@ -472,7 +415,7 @@ void main() {
       await _frames(t);
       await t.tap(find.text('Kabar nomor 1.'));
       await _frames(t);
-      final detail = find.textContaining('IDX Channel · ');
+      final detail = find.textContaining('belum tersedia');
       final opened = find.ancestor(
         of: detail,
         matching: find.widgetWithText(ExpansionTile, 'Kabar nomor 1.'),
@@ -490,49 +433,6 @@ void main() {
       expect(find.text('Berita baru'), findsOneWidget);
       expect(detail, findsOneWidget);
       expect(opened, findsOneWidget);
-    });
-
-    testWidgets('tanpa link: diberi tahu isinya belum ada, dan tombol ke sahamnya', (t) async {
-      final api = _SilentStocks();
-      final connect = FakeConnector();
-      LiveSocket socket(Uri uri) => LiveSocket(uri, connect: connect.call);
-      final detail = StockDetailProvider(api, openSocket: socket);
-      final stocks = StocksProvider(api, _NoAuth(), openSocket: socket);
-      t.view
-        ..physicalSize = const Size(400, 800)
-        ..devicePixelRatio = 1;
-      addTearDown(t.view.reset);
-      await t.pumpWidget(
-        MultiProvider(
-          providers: [
-            Provider<NewsService>.value(
-              value: FakeNewsService(
-                (_) => newsPage([
-                  news('a', source: 'Invezgo', tickers: ['BBCA', 'BBNI']),
-                ]),
-              ),
-            ),
-            Provider<StocksService>.value(value: api),
-            ChangeNotifierProvider.value(value: detail),
-            ChangeNotifierProvider.value(value: stocks),
-          ],
-          child: MaterialApp(theme: AppTheme.light, home: const NewsPage()),
-        ),
-      );
-      await _frames(t);
-      await t.tap(find.text('Berita a'));
-      await _frames(t);
-      expect(find.text('Invezgo · 1 Des 2026, 10:30 WIB'), findsOneWidget);
-      expect(find.text('Isi lengkap berita ini belum tersedia.'), findsOneWidget);
-      expect(find.byType(AppButton), findsNothing);
-      await t.tap(find.text('BBNI'));
-      await _frames(t, 1000);
-      expect(t.widget<StockDetailPage>(find.byType(StockDetailPage)).ticker, 'BBNI');
-
-      await t.pumpWidget(const SizedBox());
-      detail.dispose();
-      stocks.dispose();
-      await t.pump(const Duration(seconds: 30));
     });
   });
 
@@ -575,9 +475,7 @@ void main() {
       final long = news(
         'a',
         title: 'Penyampaian Bukti Iklan Informasi Laporan Keuangan ' * 4,
-        disclosure: true,
-        tickers: ['BUMI', 'BRMS', 'DEWA', 'ENRG'],
-        url: 'https://www.idx.id/a.pdf',
+        url: 'https://www.idxchannel.com/a',
       );
       final svc = FakeNewsService(
         (_) => newsPage([long], updatedAt: DateTime.utc(2026, 11, 28)),
@@ -589,12 +487,10 @@ void main() {
         textScale: 2,
         theme: theme,
       );
-      final title = find.text('BUMI, BRMS, DEWA, ENRG: ${long.title}');
-      await t.tapAt(t.getTopLeft(title) + const Offset(9, 9));
+      await t.tapAt(t.getTopLeft(find.text(long.title)) + const Offset(9, 9));
       await _frames(t);
       expect(t.takeException(), isNull);
-      expect(find.text('Buka PDF'), findsOneWidget);
-      expect(find.text('ENRG'), findsOneWidget);
+      expect(find.text('Baca selengkapnya'), findsOneWidget);
     });
   }
 }

@@ -1,14 +1,12 @@
 import 'package:cuan_app/utils/wib_time.dart';
 
-/// Satu berita di News: judul, sumber, jam, kode saham, dan link. Server sengaja tidak mengirim isi beritanya.
+/// Satu berita di News: judul dan link. Sumber, jam, dan kode sahamnya juga dikirim server, tetapi tidak ditampilkan
+/// (permintaan tim). Isi beritanya sengaja tidak dikirim.
 class NewsItem {
   const NewsItem({
     required this.id,
     required this.isDisclosure,
-    required this.source,
     required this.title,
-    required this.publishedAt,
-    this.tickers = const [],
     this.url,
   });
 
@@ -16,10 +14,7 @@ class NewsItem {
 
   /// Pengumuman resmi IDX (link-nya PDF); selain itu berita media.
   final bool isDisclosure;
-  final String source;
   final String title;
-  final DateTime publishedAt;
-  final List<String> tickers;
 
   /// `null` = sumbernya tidak punya halaman (berita Invezgo): hanya judulnya yang bisa ditampilkan.
   final String? url;
@@ -27,10 +22,7 @@ class NewsItem {
   factory NewsItem.fromJson(Map<String, dynamic> j) => NewsItem(
     id: j['id'] as String,
     isDisclosure: j['kind'] == 'disclosure',
-    source: j['source'] as String,
     title: j['title'] as String,
-    publishedAt: parseServerTime(j['published_at'] as String),
-    tickers: [for (final t in j['tickers'] as List) t as String],
     url: j['url'] as String?,
   );
 }
