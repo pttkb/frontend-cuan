@@ -1,8 +1,26 @@
+import 'dart:io';
+
 import 'package:cuan_app/components/bottom_navigation_item.dart';
 import 'package:cuan_app/components/lazy_tab_stack.dart';
+import 'package:cuan_app/styles/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// Huruf yang tampil di HP Android: Roboto, karena "Inter" di tema tidak ikut
+/// dibundel. Huruf bawaan tes berbentuk kotak dan jauh lebih lebar.
+Future<void> _loadPhoneFont() async {
+  // <flutter>/bin/cache/artifacts/engine/<platform>/flutter_tester
+  final artifacts = File(Platform.resolvedExecutable).parent.parent.parent;
+  final roboto = RegExp(r'roboto-(regular|medium|bold)\.ttf$', caseSensitive: false);
+  final font = FontLoader('Inter');
+  for (final f in Directory('${artifacts.path}/material_fonts').listSync()) {
+    if (f is! File || !roboto.hasMatch(f.path)) continue;
+    font.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+  }
+  await font.load();
+}
 
 /// Opasitas efektif [f]: hasil kali semua lapisan pudar di atasnya.
 double _visible(WidgetTester t, Finder f) {
@@ -190,42 +208,67 @@ void main() {
     expect(find.text('MODUL 0'), findsNothing);
   });
 
-  for (final (width, scaled) in [(320.0, 10.0), (411.0, 11.5)]) {
-    testWidgets('label menu bawah 12sp; layar $width dp: huruf HP 2× jadi '
-        '${scaled / 10}×', (t) async {
-      t.view.physicalSize = Size(width * 3, 800 * 3);
-      t.view.devicePixelRatio = 3;
-      addTearDown(t.view.reset);
-      await t.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: Size(width, 800),
-              textScaler: const TextScaler.linear(2),
-            ),
-            child: Scaffold(
-              bottomNavigationBar: CuanNavigationBar(
-                items: const [
-                  NavItem(icon: Icons.home, label: 'Home'),
-                  NavItem(icon: Icons.show_chart, label: 'Market'),
-                  NavItem(icon: Icons.school, label: 'Modul'),
-                  NavItem(icon: Icons.science, label: 'Journal'),
-                  NavItem(icon: Icons.people, label: 'Community'),
-                ],
-                currentIndex: 0,
-                onTap: (_) {},
+  group('label menu bawah, 6 menu, huruf HP 2×', () {
+    setUpAll(_loadPhoneFont);
+
+    for (final (width, home, community) in [
+      (320.0, 12.0, 9.5),
+      (360.0, 12.0, 10.8),
+      (412.0, 12.0, 12.0),
+      (600.0, 13.8, 13.8),
+    ]) {
+      testWidgets('layar $width dp: satu baris, hanya yang tidak muat yang '
+          'mengecil', (t) async {
+        t.view.physicalSize = Size(width, 800);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        Future<void> show(int selected) => t.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 800),
+                textScaler: const TextScaler.linear(2),
+              ),
+              child: Scaffold(
+                bottomNavigationBar: CuanNavigationBar(
+                  items: const [
+                    NavItem(icon: Icons.home, label: 'Home'),
+                    NavItem(icon: Icons.show_chart, label: 'Market'),
+                    NavItem(icon: Icons.school, label: 'Modul'),
+                    NavItem(icon: Icons.science, label: 'Journal'),
+                    NavItem(icon: Icons.newspaper, label: 'News'),
+                    NavItem(icon: Icons.people, label: 'Community'),
+                  ],
+                  currentIndex: selected,
+                  onTap: (_) {},
+                ),
               ),
             ),
           ),
-        ),
-      );
-      final label = find.text('Community');
-      final para = t.renderObject<RenderParagraph>(label);
-      expect(para.text.style?.fontSize, greaterThanOrEqualTo(12));
-      // Slot sempit (64 dp) tidak dibesarkan; slot lebar dibatasi 1,15×.
-      // Lebar teks sungguhan dicek di emulator: font tes Flutter memakai
-      // glyph kotak.
-      expect(MediaQuery.textScalerOf(t.element(label)).scale(10), scaled);
-    });
-  }
+        );
+        double size(String label) {
+          final text = find.text(label);
+          final para = t.renderObject<RenderParagraph>(text);
+          expect(
+            para.getMaxIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(width / 6 - 3.9),
+            reason: '$label tidak muat di slotnya',
+          );
+          return MediaQuery.textScalerOf(
+            t.element(text),
+          ).scale(para.text.style!.fontSize!);
+        }
+
+        for (final selected in [0, 5]) {
+          await show(selected); // yang dipilih hurufnya tebal
+          await t.pumpAndSettle();
+          for (final label in ['Home', 'Market', 'Modul', 'Journal', 'News']) {
+            expect(size(label), closeTo(home, .01), reason: label);
+          }
+          expect(size('Community'), closeTo(community, .1));
+        }
+      });
+    }
+  });
 }

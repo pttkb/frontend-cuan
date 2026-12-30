@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/data/model/candle_item.dart';
 import 'package:cuan_app/data/model/dividend_item.dart';
@@ -87,6 +88,7 @@ Future<void> _open(
   Size size = const Size(400, 800),
   double textScale = 1,
   ThemeData? theme,
+  Widget page = const NewsPage(),
 }) async {
   t.view
     ..physicalSize = size
@@ -103,7 +105,7 @@ Future<void> _open(
           ).copyWith(textScaler: TextScaler.linear(textScale)),
           child: page!,
         ),
-        home: const NewsPage(),
+        home: page,
       ),
     ),
   );
@@ -334,6 +336,39 @@ void main() {
       expect(find.text('Berita a'), findsOneWidget);
     });
 
+    testWidgets('tab News dibuka lagi: dimuat ulang; selama tertutup: diam', (t) async {
+      final svc = FakeNewsService();
+      final tab = ValueNotifier(0);
+      addTearDown(tab.dispose);
+      await _open(
+        t,
+        svc,
+        page: ValueListenableBuilder(
+          valueListenable: tab,
+          builder: (_, index, _) => LazyTabStack(
+            index: index,
+            children: const [NewsPage(), Placeholder()],
+          ),
+        ),
+      );
+      svc.fail(0);
+      await _frames(t);
+
+      tab.value = 1;
+      await _frames(t);
+      t.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(svc.calls, hasLength(1));
+
+      tab.value = 0;
+      await _frames(t);
+      expect(svc.calls, hasLength(2));
+      svc.reply(1, newsPage([news('a')]));
+      await _frames(t);
+      expect(find.text('Berita a'), findsOneWidget);
+    });
+
     testWidgets('kembali ke app setelah gagal: dicoba lagi sendiri', (t) async {
       final svc = FakeNewsService();
       await _open(t, svc);
@@ -454,6 +489,35 @@ void main() {
       stocks.dispose();
       await t.pump(const Duration(seconds: 30));
     });
+  });
+
+  testWidgets('tab News di HP kecil dengan keyboard terbuka: hasilnya tetap terlihat', (t) async {
+    final svc = FakeNewsService(
+      (c) => newsPage(c.ticker == 'ZZZZ' ? [] : [news('a')]),
+    );
+    await _open(
+      t,
+      svc,
+      size: const Size(320, 640),
+      textScale: 1.3,
+      page: const Scaffold(
+        body: LazyTabStack(index: 0, children: [NewsPage()]),
+        bottomNavigationBar: SizedBox(height: 72),
+      ),
+    );
+    t.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await t.enterText(find.byType(TextField), 'bbca');
+    await _frames(t, 800);
+    expect(t.takeException(), isNull);
+    expect(t.getBottomLeft(find.text('Berita a')).dy, lessThan(640 - 280));
+
+    await t.enterText(find.byType(TextField), 'zzzz');
+    await _frames(t, 800);
+    expect(t.takeException(), isNull);
+    expect(
+      t.getTopLeft(find.text('Belum ada berita ZZZZ')).dy,
+      lessThan(640 - 280),
+    );
   });
 
   for (final (name, theme) in [

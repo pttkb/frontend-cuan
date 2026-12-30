@@ -6,8 +6,10 @@ import 'package:cuan_app/data/model/chart_payload.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/live_socket.dart';
+import 'package:cuan_app/data/services/news_service.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
+import 'package:cuan_app/pages/screen/main_page.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/styles/app_theme.dart';
 import 'package:cuan_app/styles/market_colors.dart';
@@ -17,10 +19,17 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
+import '../support/fake_news_service.dart';
 import '../support/fake_web_socket.dart';
 
 Ohlc _bar(DateTime time) =>
     Ohlc(time: time, open: 7000, high: 7010, low: 6990, close: 7005, volume: 1);
+
+final StockListItem _bbca = StockListItem(
+  ticker: 'BBCA',
+  companyName: 'Bank Central Asia',
+  lastPrice: 6000,
+);
 
 /// Backend palsu: IHSG menit 10 Des 2026 pukul 09:00-11:59 WIB, harian 4-10 Des 2026.
 class _FakeStocks implements StocksService {
@@ -74,7 +83,12 @@ class _Env {
     openSocket: (Uri uri) => LiveSocket(uri, connect: connect.call),
   );
 
-  Future<void> start(WidgetTester t, {double width = 1080, ThemeData? theme}) async {
+  Future<void> start(
+    WidgetTester t, {
+    double width = 1080,
+    ThemeData? theme,
+    Widget page = const HomePage(),
+  }) async {
     t.view.physicalSize = Size(width, 2400);
     t.view.devicePixelRatio = 2.5;
     addTearDown(t.view.reset);
@@ -82,7 +96,7 @@ class _Env {
     await t.pumpWidget(
       ChangeNotifierProvider<StocksProvider>.value(
         value: stocks,
-        child: MaterialApp(theme: theme ?? AppTheme.light, home: const HomePage()),
+        child: MaterialApp(theme: theme ?? AppTheme.light, home: page),
       ),
     );
     await _frames(t);
@@ -134,6 +148,44 @@ void main() {
     final List<String> days = _axisLabels(t);
     expect(days.first, '04 Dec');
     expect(days, everyElement(matches(RegExp(r'^\d\d Dec$'))));
+
+    await env.stop(t);
+  });
+
+  testWidgets('menu bawah: News di sebelah Journal, beritanya baru dimuat saat dibuka', (t) async {
+    final _Env env = _Env();
+    final FakeNewsService svc = FakeNewsService((_) => newsPage([news('1')]));
+    await env.start(t, page: Provider<NewsService>.value(value: svc, child: const MainPage()));
+    expect(
+      <String>[
+        for (final NavigationDestination d in t.widgetList(find.byType(NavigationDestination))) d.label,
+      ],
+      <String>['Home', 'Market', 'Modul', 'Journal', 'News', 'Community'],
+    );
+    expect(svc.calls, isEmpty);
+
+    await t.tap(find.text('News'));
+    await _frames(t);
+    expect(find.text('Berita 1'), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+
+    await env.stop(t);
+  });
+
+  testWidgets('WatchList kosong ditarik ke bawah: dimuat ulang', (t) async {
+    final _Env env = _Env();
+    await env.start(t);
+    env.api.watchlist = <StockListItem>[_bbca];
+    final TestGesture finger = await t.startGesture(
+      t.getBottomLeft(find.byType(TabBar)) + const Offset(200, 60),
+    );
+    for (int i = 0; i < 6; i++) {
+      await finger.moveBy(const Offset(0, 40));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
+    await _frames(t);
+    expect(find.text('BBCA'), findsOneWidget);
 
     await env.stop(t);
   });

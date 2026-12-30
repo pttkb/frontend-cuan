@@ -17,7 +17,7 @@ class NewsQuery {
   final String ticker;
 }
 
-/// Daftar News berhalaman, dipakai kartu di Home dan halaman News.
+/// Daftar berhalaman untuk tab News.
 ///
 /// - Tiap isi baru diberi nomor urut; balasan untuk filter atau halaman yang sudah berganti dibuang.
 /// - Selama server mengambil berita baru ([refreshing]), halaman pertama dimuat ulang diam-diam tiap [pollEvery].
@@ -26,20 +26,20 @@ class NewsQuery {
 class NewsFeed extends ChangeNotifier {
   NewsFeed(
     this._svc, {
-    this.pageSize = 20,
     this.pollEvery = const Duration(seconds: 4),
     DateTime Function() now = DateTime.now,
   }) : _now = now;
 
+  static const pageSize = 20;
+
   /// Batas bertanya ulang, supaya app tidak bertanya terus kalau server tidak pernah selesai.
   static const maxPolls = 8;
 
-  /// Umur daftar yang dianggap lama saat app atau Home dibuka lagi.
+  /// Umur daftar yang dianggap lama saat app atau tab News dibuka lagi.
   static const staleAfter = Duration(minutes: 5);
 
   final NewsService _svc;
   final DateTime Function() _now;
-  final int pageSize;
   final Duration pollEvery;
 
   NewsQuery _query = const NewsQuery();
@@ -141,7 +141,7 @@ class NewsFeed extends ChangeNotifier {
     return _reload();
   }
 
-  /// Dipanggil saat app atau halamannya dibuka lagi: daftar yang sudah lama atau gagal dimuat, dimuat ulang diam-diam.
+  /// Dipanggil saat app atau tab News dibuka lagi: daftar yang sudah lama atau gagal dimuat, dimuat ulang diam-diam.
   void refreshIfStale() {
     final at = _loadedAt;
     if (at == null || _now().difference(at) >= staleAfter) unawaited(refresh());

@@ -4,6 +4,7 @@ import 'package:cuan_app/pages/screen/community_page.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
 import 'package:cuan_app/pages/screen/market_page.dart';
 import 'package:cuan_app/pages/screen/modul_page.dart';
+import 'package:cuan_app/pages/screen/news_page.dart';
 import 'package:cuan_app/pages/screen/research_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,7 @@ class _MainPageState extends State<MainPage> {
     MarketPage(), // MarketPage()
     ModulPage(), // ModalPage()
     ResearchPage(), // ResearchPage()
+    NewsPage(),
     CommunityPage(), // CommunityPage()
   ];
 
@@ -43,6 +45,11 @@ class _MainPageState extends State<MainPage> {
       icon: Icons.science_outlined,
       selectedIcon: Icons.science,
       label: 'Journal',
+    ),
+    NavItem(
+      icon: Icons.newspaper_outlined,
+      selectedIcon: Icons.newspaper,
+      label: 'News',
     ),
     NavItem(
       icon: Icons.people_outline,

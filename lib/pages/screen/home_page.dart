@@ -1067,6 +1067,8 @@ class _TabListBody extends StatelessWidget {
 
     return CuanRefresh(
       onRefresh: onRefresh,
+      // Tampilan kosong punya scroll sendiri di dalam ListView: tarikan di situ juga dihitung.
+      notificationPredicate: (n) => n.depth <= (showEmpty ? 1 : 0),
       child: showEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),

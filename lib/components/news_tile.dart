@@ -36,12 +36,11 @@ Future<void> openNews(BuildContext context, NewsItem item) async {
 String _origin(NewsItem item) =>
     '${item.source} · ${formatWibRecent(item.publishedAt, DateTime.now())}';
 
-/// Satu baris berita: judul, sumber dan jam, kode saham. Dipakai kartu di Home dan halaman News.
+/// Satu baris berita: judul, sumber dan jam, kode saham.
 class NewsTile extends StatelessWidget {
-  const NewsTile({super.key, required this.item, this.titleLines = 3});
+  const NewsTile({super.key, required this.item});
 
   final NewsItem item;
-  final int titleLines;
 
   static const _maxTickers = 3;
 
@@ -63,7 +62,7 @@ class NewsTile extends StatelessWidget {
                 children: [
                   Text(
                     item.title,
-                    maxLines: titleLines,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                   ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/cuan_refresh.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
+import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:cuan_app/components/news_tile.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/components/sliding_segments.dart';
@@ -14,7 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-/// Berita terbaru untuk semua user, tanpa AI: filter jenis, cari kode saham, 20 berita per muat.
+/// Tab News: berita terbaru untuk semua user, tanpa AI. Filter jenis, cari kode saham, 20 berita per muat.
 class NewsPage extends StatefulWidget {
   const NewsPage({super.key});
 
@@ -32,13 +33,27 @@ class _NewsPageState extends State<NewsPage> {
   final _search = TextEditingController();
   Timer? _typing;
   int _kind = 0;
+  bool _tabActive = true;
 
   @override
   void initState() {
     super.initState();
     _feed = NewsFeed(context.read<NewsService>())..load(const NewsQuery());
-    _lifecycle = AppLifecycleListener(onResume: _feed.refreshIfStale);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_tabActive) _feed.refreshIfStale();
+      },
+    );
     _scroll.addListener(_onScroll);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TabActive.of(context);
+    if (active == _tabActive) return;
+    _tabActive = active;
+    if (active) _feed.refreshIfStale();
   }
 
   @override
@@ -80,7 +95,8 @@ class _NewsPageState extends State<NewsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final t = Theme.of(context);
+    final cs = t.colorScheme;
     OutlineInputBorder border(Color color) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(32),
       borderSide: BorderSide(color: color),
@@ -88,7 +104,14 @@ class _NewsPageState extends State<NewsPage> {
     final line = cs.outlineVariant.withValues(alpha: .5);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('News'), centerTitle: true),
+      appBar: AppBar(
+        centerTitle: false,
+        titleSpacing: 16,
+        title: Text(
+          'News',
+          style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        ),
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

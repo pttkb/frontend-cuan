@@ -60,29 +60,38 @@ class CuanNavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    // Label minimal 12sp (dulu 10sp dikali 0,95).
+    // Label 12sp (dulu 10sp dikali 0,95); yang tidak muat: lihat [_labelScale].
     final TextStyle defaultSelected = const TextStyle(
       fontSize: 12,
       height: 1.1,
+      letterSpacing: 0,
       fontWeight: FontWeight.w700,
     );
     final TextStyle defaultUnselected = const TextStyle(
       fontSize: 12,
       height: 1.1,
+      letterSpacing: 0,
       fontWeight: FontWeight.w500,
     );
 
     // Turunkan tema app (warna latar, ikon, label per status, indikator):
     // dulu NavigationBarThemeData baru menggantikannya seluruhnya.
     final base = NavigationBarTheme.of(context);
-    final navTheme = NavigationBarTheme(
+    TextStyle labelStyle(Set<WidgetState> states) {
+      final size = states.contains(WidgetState.selected)
+          ? (selectedLabelStyle ?? defaultSelected)
+          : (unselectedLabelStyle ?? defaultUnselected);
+      return base.labelTextStyle?.resolve(states)?.merge(size) ?? size;
+    }
+
+    final slot = MediaQuery.sizeOf(context).width / items.length;
+    final widestStyle = Theme.of(
+      context,
+    ).textTheme.bodyMedium!.merge(labelStyle({WidgetState.selected}));
+
+    return NavigationBarTheme(
       data: base.copyWith(
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          final size = states.contains(WidgetState.selected)
-              ? (selectedLabelStyle ?? defaultSelected)
-              : (unselectedLabelStyle ?? defaultUnselected);
-          return base.labelTextStyle?.resolve(states)?.merge(size) ?? size;
-        }),
+        labelTextStyle: WidgetStateProperty.resolveWith(labelStyle),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final icon = base.iconTheme?.resolve(states) ?? const IconThemeData();
           return icon.copyWith(size: iconSize ?? 24);
@@ -97,33 +106,43 @@ class CuanNavigationBar extends StatelessWidget {
         labelBehavior: labelBehavior,
         height: 72,
         destinations: items.map((it) {
-          return NavigationDestination(
-            icon: _IconWithBadge(
-              icon: it.icon,
-              badgeCount: it.badgeCount,
-              dot: it.showBadgeDot,
-              size: iconSize,
+          return MediaQuery.withClampedTextScaling(
+            maxScaleFactor: _labelScale(it.label, widestStyle, slot),
+            child: NavigationDestination(
+              icon: _IconWithBadge(
+                icon: it.icon,
+                badgeCount: it.badgeCount,
+                dot: it.showBadgeDot,
+                size: iconSize,
+              ),
+              selectedIcon: _IconWithBadge(
+                icon: it.selectedIcon ?? it.icon,
+                badgeCount: it.badgeCount,
+                dot: it.showBadgeDot,
+                selected: true,
+                size: iconSize,
+              ),
+              label: it.label,
             ),
-            selectedIcon: _IconWithBadge(
-              icon: it.selectedIcon ?? it.icon,
-              badgeCount: it.badgeCount,
-              dot: it.showBadgeDot,
-              selected: true,
-              size: iconSize,
-            ),
-            label: it.label,
           );
         }).toList(),
       ),
     );
+  }
 
-    // Slot sempit (HP ≤ 400 dp dengan 5 menu): "Community" 12sp sudah
-    // ±63 dp dari 72 dp, jadi skala huruf tidak dibesarkan lagi.
-    final slot = MediaQuery.sizeOf(context).width / items.length;
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: slot >= 80 ? maxTextScale : 1.0,
-      child: navTheme,
-    );
+  /// Skala huruf terbesar untuk [label]. Di slot sempit (hampir semua HP)
+  /// huruf tidak dibesarkan lagi, dan label yang lebih lebar dari slotnya
+  /// ("Community" di HP 360 dp dengan 6 menu) diperkecil secukupnya supaya
+  /// tidak patah jadi dua baris.
+  double _labelScale(String label, TextStyle style, double slot) {
+    final text = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final width = text.width;
+    text.dispose();
+    // Batas bawah: lebar layar bisa masih 0 saat app baru dibuka.
+    return ((slot - 4) / width).clamp(.5, slot >= 80 ? maxTextScale : 1.0);
   }
 }
 
