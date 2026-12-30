@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cuan_app/components/app_button.dart';
 import 'package:cuan_app/components/cuan_spinner.dart';
 import 'package:cuan_app/components/lazy_tab_stack.dart';
 import 'package:cuan_app/components/skeleton.dart';
@@ -122,7 +123,7 @@ double _offset(WidgetTester t) =>
     t.widget<ListView>(_list).controller!.position.pixels;
 
 void main() {
-  testWidgets('memuat, lalu judul, sumber, dan kode saham tampil', (t) async {
+  testWidgets('daftar hanya tulisan beritanya: tanpa jenis, jam, dan saham', (t) async {
     final svc = FakeNewsService();
     await _open(t, svc);
     expect(find.byType(SkeletonList), findsOneWidget);
@@ -131,23 +132,23 @@ void main() {
       newsPage([
         news(
           'a',
-          title: 'Rencana RUPS Luar Biasa',
+          title: 'Pengumuman RUPS',
           disclosure: true,
           tickers: ['BUMI'],
-          at: DateTime.utc(2026, 12, 1, 3, 30),
+          url: 'https://www.idx.id/a.pdf',
         ),
-        news('b', tickers: ['BBCA', 'BBRI', 'BMRI', 'BBNI', 'BRIS']),
+        news('b', tickers: ['BBCA', 'BBRI']),
+        news('c', disclosure: true),
       ], updatedAt: DateTime.utc(2026, 12, 1, 4)),
     );
     await _frames(t);
     expect(find.byType(SkeletonList), findsNothing);
-    expect(find.text('Rencana RUPS Luar Biasa'), findsOneWidget);
-    expect(find.text('Keterbukaan IDX · 1 Des 2026, 10:30 WIB'), findsOneWidget);
-    expect(find.textContaining('IDX Channel · '), findsOneWidget);
-    expect(find.text('BUMI'), findsOneWidget);
-    expect(find.text('BMRI'), findsOneWidget);
-    expect(find.text('BBNI'), findsNothing, reason: 'cukup tiga kode');
-    expect(find.text('+2'), findsOneWidget);
+    final texts = find.descendant(of: _list, matching: find.byType(Text));
+    expect(
+      [for (final text in t.widgetList<Text>(texts)) text.data],
+      ['BUMI: Pengumuman RUPS', 'Berita b', 'Berita c'],
+      reason: 'judul IDX sama untuk semua emiten, jadi kodenya ikut ditulis',
+    );
     expect(find.text('Diperbarui 1 Des 2026, 11:00 WIB'), findsOneWidget);
   });
 
@@ -308,7 +309,7 @@ void main() {
       await _open(t, svc);
       svc.reply(0, newsPage(_twenty(0), refreshing: true));
       await _frames(t);
-      await t.drag(_list, const Offset(0, -700));
+      await t.drag(_list, const Offset(0, -400));
       await _frames(t);
       final row = find.text('Kabar nomor 10.');
       final before = t.getTopLeft(row).dy;
@@ -417,8 +418,8 @@ void main() {
     });
   });
 
-  group('diketuk', () {
-    testWidgets('ada link: dibuka di luar app', (t) async {
+  group('diketuk: terbuka ke bawah', () {
+    testWidgets('sumber, jam, dan tombol ke aslinya; diketuk lagi: tertutup', (t) async {
       final opened = <Object?>[];
       const channel = MethodChannel('plugins.flutter.io/url_launcher');
       final messenger = t.binding.defaultBinaryMessenger;
@@ -428,20 +429,70 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       const pdf = 'https://www.idx.id/StaticData/a.pdf';
+      const web = 'https://www.idxchannel.com/b';
       await _open(
         t,
         FakeNewsService(
-          (_) => newsPage([news('a', disclosure: true, url: pdf)]),
+          (_) => newsPage([
+            news('a', disclosure: true, url: pdf),
+            news('b', url: web),
+          ]),
         ),
+        size: const Size(800, 800), // huruf tes lebar: isinya jangan sampai memenuhi layar
       );
       await t.tap(find.text('Berita a'));
+      await t.tap(find.text('Berita b'));
       await _frames(t);
-      expect(opened, [pdf]);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(opened, isEmpty, reason: 'dibuka lewat tombolnya');
+      expect(find.text('Keterbukaan IDX · 1 Des 2026, 10:30 WIB'), findsOneWidget);
+      expect(find.text('IDX Channel · 1 Des 2026, 10:30 WIB'), findsOneWidget);
+      expect(find.textContaining('belum tersedia'), findsNothing);
+      for (final part in [find.textContaining(' WIB'), find.byType(AppButton)]) {
+        expect(
+          t.getTopLeft(part.first).dx,
+          t.getTopLeft(find.text('Berita a')).dx,
+          reason: 'sejajar dengan judulnya',
+        );
+      }
+      await t.tap(find.text('Buka PDF'));
+      await t.tap(find.text('Baca di IDX Channel'));
+      await _frames(t);
+      expect(opened, [pdf, web]);
+
+      await t.tap(find.text('Berita a'));
+      await _frames(t);
+      expect(find.text('Buka PDF'), findsNothing);
+      expect(find.text('Baca di IDX Channel'), findsOneWidget);
     });
 
-    testWidgets('tanpa link: judul lengkap dan tombol ke sahamnya', (t) async {
-      final title = 'Laba bank besar tumbuh ' * 12;
+    testWidgets('digulir jauh atau ada berita baru: yang terbuka tetap berita yang sama', (t) async {
+      final svc = FakeNewsService();
+      await _open(t, svc);
+      svc.reply(0, newsPage(_twenty(0), refreshing: true));
+      await _frames(t);
+      await t.tap(find.text('Kabar nomor 1.'));
+      await _frames(t);
+      final detail = find.textContaining('IDX Channel · ');
+      final opened = find.ancestor(
+        of: detail,
+        matching: find.widgetWithText(ExpansionTile, 'Kabar nomor 1.'),
+      );
+      expect(opened, findsOneWidget);
+      await t.fling(_list, const Offset(0, -3000), 8000);
+      await _frames(t, 3000);
+      expect(detail, findsNothing);
+      await t.fling(_list, const Offset(0, 3000), 8000);
+      await _frames(t, 3000);
+      expect(opened, findsOneWidget);
+
+      svc.reply(1, newsPage([news('baru'), ..._twenty(0).take(19)]));
+      await _frames(t);
+      expect(find.text('Berita baru'), findsOneWidget);
+      expect(detail, findsOneWidget);
+      expect(opened, findsOneWidget);
+    });
+
+    testWidgets('tanpa link: diberi tahu isinya belum ada, dan tombol ke sahamnya', (t) async {
       final api = _SilentStocks();
       final connect = FakeConnector();
       LiveSocket socket(Uri uri) => LiveSocket(uri, connect: connect.call);
@@ -457,12 +508,7 @@ void main() {
             Provider<NewsService>.value(
               value: FakeNewsService(
                 (_) => newsPage([
-                  news(
-                    'a',
-                    title: title,
-                    source: 'Invezgo',
-                    tickers: ['BBCA', 'BBRI', 'BMRI', 'BBNI'],
-                  ),
+                  news('a', source: 'Invezgo', tickers: ['BBCA', 'BBNI']),
                 ]),
               ),
             ),
@@ -474,14 +520,13 @@ void main() {
         ),
       );
       await _frames(t);
-      await t.tap(find.text(title));
+      await t.tap(find.text('Berita a'));
       await _frames(t);
-      final sheet = find.byType(BottomSheet);
-      final full = find.descendant(of: sheet, matching: find.text(title));
-      expect(t.widget<Text>(full).maxLines, isNull);
-      await t.tap(find.descendant(of: sheet, matching: find.text('BBNI')));
+      expect(find.text('Invezgo · 1 Des 2026, 10:30 WIB'), findsOneWidget);
+      expect(find.text('Isi lengkap berita ini belum tersedia.'), findsOneWidget);
+      expect(find.byType(AppButton), findsNothing);
+      await t.tap(find.text('BBNI'));
       await _frames(t, 1000);
-      expect(sheet, findsNothing);
       expect(t.widget<StockDetailPage>(find.byType(StockDetailPage)).ticker, 'BBNI');
 
       await t.pumpWidget(const SizedBox());
@@ -544,8 +589,12 @@ void main() {
         textScale: 2,
         theme: theme,
       );
+      final title = find.text('BUMI, BRMS, DEWA, ENRG: ${long.title}');
+      await t.tapAt(t.getTopLeft(title) + const Offset(9, 9));
+      await _frames(t);
       expect(t.takeException(), isNull);
-      expect(find.text(long.title), findsOneWidget);
+      expect(find.text('Buka PDF'), findsOneWidget);
+      expect(find.text('ENRG'), findsOneWidget);
     });
   }
 }
