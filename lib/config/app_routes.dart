@@ -4,6 +4,7 @@ import 'package:cuan_app/data/services/chat_service.dart';
 import 'package:cuan_app/data/services/screening_service.dart';
 import 'package:cuan_app/pages/screen/ai_chat_page.dart';
 import 'package:cuan_app/providers/chat_provider.dart';
+import 'package:cuan_app/pages/screen/news_page.dart';
 import 'package:cuan_app/pages/screen/news_screening_page.dart';
 import 'package:cuan_app/providers/screening_provider.dart';
 import 'package:provider/provider.dart';
@@ -62,6 +63,9 @@ class AppRoutes {
 
   /// Foreign Flow per saham. Argumen: `{'ticker': String, 'companyName': String}`.
   static const foreignFlow = '/foreign_flow';
+
+  /// Berita terbaru untuk semua user. Yang memakai AI: [newsScreening] dan [aiChat].
+  static const news = '/news';
 
   //menu
   static const settings = '/settings';
@@ -252,6 +256,7 @@ class AppRoutes {
     brokerInfo: (_) => BrokerInfoPage(),
     daftarBroker: (_) => DaftarBrokerPage(),
     foreignFlow: (_) => const ForeignFlowPage(),
+    news: (_) => const NewsPage(),
     keyStats: (context) {
       final args =
           ModalRoute.of(context)!.settings.arguments as Map<String, dynamic>?;

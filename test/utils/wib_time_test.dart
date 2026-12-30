@@ -19,4 +19,17 @@ void main() {
     expect(wib.hour, 1);
     expect(wib.minute, 30);
   });
+
+  test('waktu terbaru: hari ini cukup jamnya, menurut tanggal WIB', () {
+    final now = DateTime.utc(2026, 12, 30, 1); // 08:00 WIB
+    expect(formatWibRecent(DateTime.utc(2026, 12, 29, 17, 5), now), '00:05 WIB');
+    expect(
+      formatWibRecent(DateTime.utc(2026, 12, 29, 16, 59), now),
+      'kemarin, 23:59 WIB',
+    );
+    expect(
+      formatWibRecent(DateTime.utc(2026, 12, 28, 3, 30), now),
+      '28 Des 2026, 10:30 WIB',
+    );
+  });
 }

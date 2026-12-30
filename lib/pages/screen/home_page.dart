@@ -6,14 +6,17 @@ import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/components/chart_status_view.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
 import 'package:cuan_app/components/freshness_label.dart';
+import 'package:cuan_app/components/news_card.dart';
 import 'package:cuan_app/components/watchlist_empty_state.dart';
 import 'package:cuan_app/components/skeleton.dart';
 import 'package:cuan_app/config/app_routes.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
+import 'package:cuan_app/data/services/news_service.dart';
 import 'package:cuan_app/pages/screen/market_search_page.dart';
 import 'package:cuan_app/controllers/chart_data_source.dart';
 import 'package:cuan_app/pages/screen/tradingview_chart_page.dart';
 import 'package:cuan_app/pages/screen/stock_detail_page.dart';
+import 'package:cuan_app/providers/news_feed.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
 import 'package:cuan_app/utils/home_view_state.dart';
 import 'package:cuan_app/utils/idx_session.dart';
@@ -49,6 +52,9 @@ class _HomePageState extends State<HomePage>
   ];
 
   late StocksProvider _stocksProvider;
+
+  /// Dua berita terbaru untuk kartu News.
+  late final NewsFeed _news;
   late final TabController _tabController = TabController(
     length: 6,
     vsync: this,
@@ -76,6 +82,7 @@ class _HomePageState extends State<HomePage>
   }
 
   void _onHomeTabActiveChanged(bool active) {
+    if (active) _news.refreshIfStale();
     if (!_liveReady) return; // initState yang akan memulai live
     final p = _stocksProvider;
     _syncLive();
@@ -101,6 +108,8 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _news = NewsFeed(context.read<NewsService>(), pageSize: 2)
+      ..load(const NewsQuery());
     _chartTimer = Timer.periodic(
       _chartRefreshInterval,
       (_) => _refreshChartIfDue(),
@@ -139,6 +148,7 @@ class _HomePageState extends State<HomePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
+    if (_appResumed && _tabActive) _news.refreshIfStale();
     // Kembali dari background: kalau grafik sudah basi, segarkan sekarang (jangan tunggu timer)
     if (_appResumed &&
         mounted &&
@@ -223,6 +233,12 @@ class _HomePageState extends State<HomePage>
     _stocksProvider.setIhsgLive(on);
   }
 
+  /// Daftar saham ditarik ke bawah: kartu News ikut dimuat ulang, tanpa menahan daftarnya.
+  Future<void> _pulled(Future<void> stocks) {
+    unawaited(_news.refresh());
+    return stocks;
+  }
+
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
     _syncLive();
@@ -237,6 +253,7 @@ class _HomePageState extends State<HomePage>
     _stocksProvider.setIhsgLive(false);
     _stocksProvider.setWatchlistLive(false);
     _tabController.dispose();
+    _news.dispose();
     super.dispose();
   }
 
@@ -619,6 +636,10 @@ class _HomePageState extends State<HomePage>
                   ),
                 ),
               ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                sliver: SliverToBoxAdapter(child: NewsCard(feed: _news)),
+              ),
               SliverPersistentHeader(
                 pinned: true,
                 delegate: _SliverAppBarDelegate(
@@ -672,36 +693,28 @@ class _HomePageState extends State<HomePage>
                   empty: WatchlistEmptyState(
                     onSearch: () => Navigator.push(context, searchRoute()),
                   ),
-                  onRefresh: () async {
-                    await p.fetchWatchlist(force: true);
-                  },
+                  onRefresh: () => _pulled(p.fetchWatchlist(force: true)),
                 ),
                 _TabList(
                   loading: p.loadingGainers,
                   error: p.errGainers,
                   data: p.topGainers,
                   caption: p.topAsOfLabel,
-                  onRefresh: () async {
-                    await p.fetchGainers(force: true);
-                  },
+                  onRefresh: () => _pulled(p.fetchGainers(force: true)),
                 ),
                 _TabList(
                   loading: p.loadingLosers,
                   error: p.errLosers,
                   data: p.topLosers,
                   caption: p.topAsOfLabel,
-                  onRefresh: () async {
-                    await p.fetchLosers(force: true);
-                  },
+                  onRefresh: () => _pulled(p.fetchLosers(force: true)),
                 ),
                 _TabList(
                   loading: p.loadingVolume,
                   error: p.errVolume,
                   data: p.topVolume,
                   caption: p.topAsOfLabel,
-                  onRefresh: () async {
-                    await p.fetchVolume(force: true);
-                  },
+                  onRefresh: () => _pulled(p.fetchVolume(force: true)),
                 ),
                 _TabList(
                   loading: p.loadingForeignBuy,
@@ -709,9 +722,7 @@ class _HomePageState extends State<HomePage>
                   data: p.topForeignBuy,
                   caption: p.topAsOfLabel,
                   foreign: true,
-                  onRefresh: () async {
-                    await p.fetchForeignBuy(force: true);
-                  },
+                  onRefresh: () => _pulled(p.fetchForeignBuy(force: true)),
                 ),
                 _TabList(
                   loading: p.loadingForeignSell,
@@ -719,9 +730,7 @@ class _HomePageState extends State<HomePage>
                   data: p.topForeignSell,
                   caption: p.topAsOfLabel,
                   foreign: true,
-                  onRefresh: () async {
-                    await p.fetchForeignSell(force: true);
-                  },
+                  onRefresh: () => _pulled(p.fetchForeignSell(force: true)),
                 ),
               ],
             ),
@@ -1067,6 +1076,8 @@ class _TabListBody extends StatelessWidget {
 
     return CuanRefresh(
       onRefresh: onRefresh,
+      // Tampilan kosong punya scroll sendiri di dalam ListView: tarikan di situ juga dihitung.
+      notificationPredicate: (n) => n.depth <= (showEmpty ? 1 : 0),
       child: showEmpty
           ? ListView(
               physics: const AlwaysScrollableScrollPhysics(),

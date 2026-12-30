@@ -32,6 +32,9 @@ class ApiPaths {
 
   static const search = '/search';
 
+  // berita terbaru untuk semua user (tanpa AI)
+  static const news = '/news';
+
   // screening berita oleh AI (khusus superadmin)
   static const screening = '/ai/screening';
   static String screeningDetail(String id) => '/ai/screening/$id';

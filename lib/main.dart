@@ -6,6 +6,7 @@ import 'package:cuan_app/data/services/checkout_service.dart';
 import 'package:cuan_app/data/services/community_service.dart';
 import 'package:cuan_app/data/services/info_service.dart';
 import 'package:cuan_app/data/services/journals_service.dart';
+import 'package:cuan_app/data/services/news_service.dart';
 import 'package:cuan_app/data/services/qris_service.dart';
 import 'package:cuan_app/data/services/search_service.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
@@ -69,6 +70,9 @@ void main() async {
         ),
         Provider<VblService>(
           create: (ctx) => VblService(ctx.read<AuthInterceptor>()),
+        ),
+        Provider<NewsService>(
+          create: (ctx) => NewsService(ctx.read<AuthInterceptor>()),
         ),
         // providers yang pakai services
         ChangeNotifierProvider(

@@ -40,6 +40,21 @@ String formatWibDateTime(DateTime t) {
       '${_two(w.hour)}:${_two(w.minute)} WIB';
 }
 
+/// Waktu ringkas untuk daftar terbaru: hari ini "10:30 WIB", "kemarin, 16:05 WIB",
+/// selain itu "28 Des 2026, 10:30 WIB". Pergantian harinya menurut WIB.
+String formatWibRecent(DateTime t, DateTime now) {
+  DateTime day(DateTime x) {
+    final w = toWib(x);
+    return DateTime.utc(w.year, w.month, w.day);
+  }
+
+  return switch (day(now).difference(day(t)).inDays) {
+    0 => formatWibClock(t),
+    1 => 'kemarin, ${formatWibClock(t)}',
+    _ => formatWibDateTime(t),
+  };
+}
+
 const _hariPendek = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
 /// Tanggal kalender (komponen y/m/d dipakai apa adanya) -> "Jum, 5 Des".
