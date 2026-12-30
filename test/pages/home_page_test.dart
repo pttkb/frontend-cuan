@@ -2,13 +2,10 @@ import 'dart:async';
 
 import 'package:cuan_app/components/chart_detail_box.dart';
 import 'package:cuan_app/components/chip_segment_row.dart';
-import 'package:cuan_app/components/lazy_tab_stack.dart';
-import 'package:cuan_app/components/news_card.dart';
 import 'package:cuan_app/data/model/chart_payload.dart';
 import 'package:cuan_app/data/model/stock_list_item.dart';
 import 'package:cuan_app/data/services/auth_service.dart';
 import 'package:cuan_app/data/services/live_socket.dart';
-import 'package:cuan_app/data/services/news_service.dart';
 import 'package:cuan_app/data/services/stocks_service.dart';
 import 'package:cuan_app/pages/screen/home_page.dart';
 import 'package:cuan_app/providers/stocks_provider.dart';
@@ -20,7 +17,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
-import '../support/fake_news_service.dart';
 import '../support/fake_web_socket.dart';
 
 Ohlc _bar(DateTime time) =>
@@ -72,10 +68,6 @@ Future<void> _frames(WidgetTester t) async {
 class _Env {
   final FakeConnector connect = FakeConnector();
   final _FakeStocks api = _FakeStocks();
-  final FakeNewsService news = FakeNewsService((_) => newsPage([]));
-
-  /// Tab menu bawah yang memuat Home sedang dibuka.
-  final ValueNotifier<bool> tabActive = ValueNotifier<bool>(true);
   late final StocksProvider stocks = StocksProvider(
     api,
     _NoAuth(),
@@ -88,21 +80,9 @@ class _Env {
     addTearDown(t.view.reset);
     await initializeDateFormatting('id_ID');
     await t.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<StocksProvider>.value(value: stocks),
-          Provider<NewsService>.value(value: news),
-        ],
-        child: MaterialApp(
-          theme: theme ?? AppTheme.light,
-          home: ValueListenableBuilder<bool>(
-            valueListenable: tabActive,
-            builder: (_, bool active, Widget? home) => TabActive(active: active, child: home!),
-            child: const HomePage(),
-          ),
-          onGenerateRoute: (RouteSettings route) =>
-              MaterialPageRoute<void>(settings: route, builder: (_) => Scaffold(body: Text('rute ${route.name}'))),
-        ),
+      ChangeNotifierProvider<StocksProvider>.value(
+        value: stocks,
+        child: MaterialApp(theme: theme ?? AppTheme.light, home: const HomePage()),
       ),
     );
     await _frames(t);
@@ -156,124 +136,6 @@ void main() {
     expect(days, everyElement(matches(RegExp(r'^\d\d Dec$'))));
 
     await env.stop(t);
-  });
-
-  group('kartu News', () {
-    testWidgets('2 berita terbaru di bawah chart; Lihat semua membuka News', (t) async {
-      final _Env env = _Env();
-      env.news.autoReply = (_) => newsPage([news('1'), news('2')], next: 'c1');
-      await env.start(t);
-      expect(env.news.calls, hasLength(1), reason: 'cukup dua, tidak menyambung halaman');
-      expect(env.news.calls.single.limit, 2);
-      expect(find.text('Berita 1'), findsOneWidget);
-      expect(find.text('Berita 2'), findsOneWidget);
-      final Rect card = t.getRect(find.byType(NewsCard));
-      expect(card.top, greaterThan(t.getRect(find.byType(SfCartesianChart)).bottom));
-      expect(card.bottom, lessThanOrEqualTo(t.getRect(find.byType(TabBar)).top));
-
-      await t.tap(find.text('Lihat semua'));
-      await _frames(t);
-      expect(find.text('rute /news'), findsOneWidget);
-
-      await env.stop(t);
-    });
-
-    testWidgets('selama memuat tingginya sama: tab saham di bawahnya tidak bergeser', (t) async {
-      final _Env env = _Env();
-      env.news.autoReply = null;
-      // Huruf tes jauh lebih lebar dari huruf asli: di lebar ini barisnya muat seperti di HP.
-      await env.start(t, width: 1500);
-      final double before = t.getTopLeft(find.byType(TabBar)).dy;
-      final String title = 'Emiten tambang umumkan rencana pembagian dividen interim ' * 3;
-      env.news.reply(
-        0,
-        newsPage([
-          news('1', title: title, tickers: ['BUMI']),
-          news('2', title: title, tickers: ['BBCA']),
-        ]),
-      );
-      await _frames(t);
-      expect(find.text(title), findsNWidgets(2));
-      expect(t.getTopLeft(find.byType(TabBar)).dy, closeTo(before, 2));
-
-      await env.stop(t);
-    });
-
-    testWidgets('belum ada berita', (t) async {
-      final _Env env = _Env();
-      env.news.autoReply = null;
-      await env.start(t);
-      env.news.reply(0, newsPage([], refreshing: true));
-      await _frames(t);
-      expect(find.text('Belum ada berita.'), findsNothing, reason: 'server masih mengambilnya');
-      await t.pump(const Duration(seconds: 4));
-      env.news.reply(1, newsPage([]));
-      await _frames(t);
-      expect(find.text('Belum ada berita.'), findsOneWidget);
-
-      await env.stop(t);
-    });
-
-    testWidgets('gagal: Home lainnya tetap jalan, dicoba lagi saat Home atau app dibuka lagi', (t) async {
-      final _Env env = _Env();
-      env.news.autoReply = null;
-      await env.start(t);
-      env.news.fail(0);
-      await _frames(t);
-      expect(find.text('Berita belum bisa dimuat.'), findsOneWidget);
-      expect(find.byType(SfCartesianChart), findsOneWidget);
-
-      env.tabActive.value = false;
-      await _frames(t);
-      t.binding
-        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      expect(env.news.calls, hasLength(1), reason: 'Home sedang tidak dilihat');
-      env.tabActive.value = true;
-      await _frames(t);
-      expect(env.news.calls, hasLength(2));
-      env.news.fail(1);
-      await _frames(t);
-
-      t.binding
-        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
-        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      expect(env.news.calls, hasLength(3));
-      env.news.fail(2);
-      await _frames(t);
-
-      await t.tap(find.text('Lihat semua'));
-      await _frames(t);
-      t.state<NavigatorState>(find.byType(Navigator)).pop();
-      await _frames(t);
-      expect(env.news.calls, hasLength(4), reason: 'kembali dari halaman News');
-      env.news.reply(3, newsPage([news('1')]));
-      await _frames(t);
-      expect(find.text('Berita 1'), findsOneWidget);
-
-      await env.stop(t);
-    });
-
-    testWidgets('daftar saham ditarik ke bawah: News ikut dimuat ulang', (t) async {
-      final _Env env = _Env();
-      await env.start(t);
-      for (final String tab in <String>['WatchList', 'Top Gainers']) {
-        final int before = env.news.calls.length;
-        await t.tap(find.text(tab));
-        await _frames(t);
-        final Offset below = t.getBottomLeft(find.byType(TabBar)) + const Offset(200, 60);
-        final TestGesture finger = await t.startGesture(below);
-        for (int i = 0; i < 6; i++) {
-          await finger.moveBy(const Offset(0, 40));
-          await t.pump(const Duration(milliseconds: 16));
-        }
-        await finger.up();
-        await _frames(t);
-        expect(env.news.calls, hasLength(before + 1), reason: tab);
-      }
-
-      await env.stop(t);
-    });
   });
 
   group('ganti rentang IHSG', () {
